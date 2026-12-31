@@ -98,6 +98,13 @@ test('guessing is slowed down, and sessions end', async t => {
   assert.ok('token' in first && auth.session(first.token));
   assert.ok('problem' in await auth.setUp(codes[0]!, PASSWORD));
   assert.doesNotMatch(JSON.stringify(vault), /long password/);
+  // A reset must not let a lost phone or an old browser back in once a new password is chosen.
+  vault.clearPassword();
+  assert.equal(auth.session(first.token), null);
+  assert.ok(auth.needsSetup());
+  const second = await auth.setUp(codes[1]!, PASSWORD);
+  assert.ok('token' in second && auth.session(second.token));
+  assert.equal(auth.session(first.token), null);
 
   vault.isPassword = async password => password === PASSWORD;
   for (let i = 0; i < 5; i++) assert.ok('problem' in await auth.signIn('nope'));

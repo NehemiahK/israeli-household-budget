@@ -25,6 +25,8 @@ To open the Pi's dashboard on a computer, connect with
 Pages are built by Node with no framework. The look is set by the tokens at the top of
 `src/dashboard/style.css`, and what counts as spending is decided in `src/report.ts`.
 
+To see it on phones at home, follow [the phone guide](phone.md).
+
 ## Logins
 
 Any number of logins at each company work, set in `.env` as `.env.example` shows. The database

@@ -23,8 +23,8 @@ function link(path: string, params: Record<string, string | undefined>): string 
   return query ? `${path}?${query}` : path;
 }
 
-/** `app` has logins to manage and someone signed in; `read` only shows a database. */
-export type Mode = 'read' | 'demo' | 'app';
+/** `app` has logins to manage; `phone` only shows, to someone signed in; `read` only shows a database. */
+export type Mode = 'read' | 'demo' | 'app' | 'phone';
 type Tab = 'overview' | 'transactions' | 'logins' | 'settings';
 
 export function page(title: string, body: Html, header: Html | false = false, refresh = false): string {
@@ -41,7 +41,7 @@ export function header(current: Tab, mode: Mode, status: string): Html {
     html`<a href="${path}"${current === id && html` aria-current="page"`}>${label}</a>`;
   return html`<header class="top"><strong>Budget</strong><nav>${nav('overview', '/', 'Overview')}${nav('transactions', '/transactions', 'Transactions')}${
     mode === 'app' && [nav('logins', '/logins', 'Logins'), nav('settings', '/settings', 'Settings')]}</nav>
-<span class="synced">${status}</span>${mode === 'app' && html`<form method="post" action="/signout"><button class="plain">Sign out</button></form>`}</header>`;
+<span class="synced">${status}</span>${(mode === 'app' || mode === 'phone') && html`<form method="post" action="/signout"><button class="plain">Sign out</button></form>`}</header>`;
 }
 
 function layout(title: string, current: Tab, report: Report, body: Html, mode: Mode): string {
@@ -116,7 +116,7 @@ function notices(report: Report, now: Date, mode: Mode, warnings: readonly strin
   });
   const problems = [...syncs, ...warnings];
   return html`${problems.length > 0 && html`<div class="notice" role="status"><b>${syncs.length > 0 ? 'Some numbers may be out of date' : 'Something needs your attention'}</b><ul>${
-    problems.map(problem => html`<li>${problem}</li>`)}</ul><span>${mode === 'app' ? html`See <a href="/logins">Logins</a> for what to do.` : html`Check with <code>npm run status</code> before syncing again.`}</span></div>`}`;
+    problems.map(problem => html`<li>${problem}</li>`)}</ul><span>${mode === 'app' ? html`See <a href="/logins">Logins</a> for what to do.` : mode !== 'phone' && html`Check with <code>npm run status</code> before syncing again.`}</span></div>`}`;
 }
 
 /** Round axis steps: 1, 2 or 5 times a power of ten, about four of them. */

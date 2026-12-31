@@ -14,6 +14,7 @@
     "status": "node src/status.ts",
     "bills": "node src/billsReport.ts",
     "dashboard": "node src/dashboard.ts",
+    "phone": "node src/phone.ts",
     "test": "node --test",
     "type-check": "tsc",
     "notify": "node --env-file=.env src/notify.ts"
