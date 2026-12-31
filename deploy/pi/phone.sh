@@ -15,7 +15,7 @@ if [ ! -f phone/server.crt ] || [ "${1:-}" = --new-certificate ]; then
   ip=$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')
   bash deploy/pi/make-certificate.sh "$dir/phone" "$(hostname | tr '[:upper:]' '[:lower:]').local" "$ip"
 fi
-sed -e "s|@USER@|$(id -un)|" -e "s|@DIR@|$dir|" -e "s|@NODE@|$(node -p process.execPath)|" \
+sed -e "s|@USER@|$(id -un)|" -e "s|@DIR@|$dir|g" -e "s|@NODE@|$(node -p process.execPath)|" \
   deploy/pi/budget-phone.service | sudo tee /etc/systemd/system/budget-phone.service >/dev/null
 sudo systemctl daemon-reload
 sudo systemctl enable --quiet budget-phone.service
