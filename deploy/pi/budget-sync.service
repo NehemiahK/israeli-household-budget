@@ -1,0 +1,19 @@
+[Unit]
+Description=Budget app daily sync
+Wants=network-online.target
+After=network-online.target time-sync.target
+OnFailure=budget-sync-failed.service
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+# Wait for DNS first: two failed syncs in a row make the app stop trying.
+ExecStartPre=/bin/sh -c 'for i in $(seq 60); do getent hosts www.leumi.co.il >/dev/null && exit 0; sleep 5; done; exit 1'
+ExecStart=@NODE@ --env-file=.env src/sync.ts
+TimeoutStartSec=15min
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=@DIR@/data

@@ -1,0 +1,28 @@
+{
+  "name": "budget-app",
+  "version": "0.1.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.11.0"
+  },
+  "scripts": {
+    "start": "node src/app.ts",
+    "reset-password": "node src/app.ts --reset-password",
+    "sync": "node --env-file=.env src/sync.ts",
+    "status": "node src/status.ts",
+    "bills": "node src/billsReport.ts",
+    "dashboard": "node src/dashboard.ts",
+    "test": "node --test",
+    "type-check": "tsc",
+    "notify": "node --env-file=.env src/notify.ts"
+  },
+  "dependencies": {
+    "@sergienko4/israeli-bank-scrapers": "file:vendor/israeli-bank-scrapers-6098c197.tgz"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "typescript": "7.1.2"
+  }
+}

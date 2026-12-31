@@ -1,0 +1,20 @@
+name: budget
+services:
+  app:
+    build: .
+    init: true
+    restart: unless-stopped
+    # Only this computer can open it. The app also refuses any other address.
+    ports: ["127.0.0.1:${BUDGET_PORT:-8321}:${BUDGET_PORT:-8321}"]
+    environment: { PORT: "${BUDGET_PORT:-8321}" }
+    # Transactions and backups in one place, the key to the bank logins in another.
+    volumes: ["data:/data", "key:/key"]
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    # Lets a sync that is running finish; one cut short counts as a failed login.
+    stop_grace_period: 5m
+volumes:
+  data:
+  key:

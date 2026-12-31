@@ -1,0 +1,10 @@
+[Unit]
+Description=Budget app sync failure notification
+
+[Service]
+Type=oneshot
+User=@USER@
+WorkingDirectory=@DIR@
+ExecStart=@NODE@ --env-file=.env src/notify.ts
+NoNewPrivileges=true
+ProtectSystem=strict
