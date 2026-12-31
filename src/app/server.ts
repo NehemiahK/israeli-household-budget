@@ -15,7 +15,7 @@ import { editLoginPage, loginsPage, newLoginPage, removeLoginPage, settingsPage,
 import type { Vault } from './vault.ts';
 
 const COOKIE = 'budget_session';
-const FORM_BYTES = 64 * 1024;
+export const FORM_BYTES = 64 * 1024;
 const BACKUP_BYTES = 200 * 1024 * 1024;
 const LATE_BACKUP_MS = 3 * 86_400_000;
 
@@ -23,12 +23,12 @@ type Reply = { status?: number; page?: string; to?: string; cookie?: string; dow
 export interface AppOptions { paths: Paths; vault: Vault; auth: Auth; daily: Daily; now?: () => Date }
 
 /** An error whose message is meant for the person using the app. */
-class Refusal extends Error {
+export class Refusal extends Error {
   readonly status: number;
   constructor(message: string, status = 400) { super(message); this.status = status; }
 }
 
-async function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
+export async function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   let length = 0;
   for await (const chunk of request as AsyncIterable<Buffer>) {

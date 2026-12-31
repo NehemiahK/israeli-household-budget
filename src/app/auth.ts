@@ -1,8 +1,9 @@
 import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import type { Vault } from './vault.ts';
 
-const IDLE_MS = 12 * 3_600_000;
-const LONGEST_MS = 7 * 86_400_000;
+/** How long a session lasts unused, and at most. */
+export interface Limits { idle: number; longest: number }
+const COMPUTER: Limits = { idle: 12 * 3_600_000, longest: 7 * 86_400_000 };
 const FREE_GUESSES = 5;
 const FIRST_WAIT_MS = 30_000;
 const LONGEST_WAIT_MS = 15 * 60_000;
@@ -26,8 +27,10 @@ export class Auth {
   #failures = 0;
   #waitUntil = 0;
   #busy = false;
+  #limits: Limits;
 
-  constructor(vault: Vault, announce: (code: string) => void, now: () => number = Date.now) {
+  constructor(vault: Vault, announce: (code: string) => void, now: () => number = Date.now, limits = COMPUTER) {
+    this.#limits = limits;
     this.#vault = vault;
     this.#announce = announce;
     this.#now = now;
@@ -49,6 +52,7 @@ export class Auth {
       if (!timingSafeEqual(digest(typed), digest(this.#code!))) return false;
       await this.#vault.setPassword(password);
       this.#code = null;
+      this.#sessions.clear();
       return true;
     });
   }
@@ -94,7 +98,7 @@ export class Auth {
   session(token: string | undefined): Session | null {
     const now = this.#now();
     for (const [id, { started, seen }] of this.#sessions) {
-      if (now - seen > IDLE_MS || now - started > LONGEST_MS) this.#sessions.delete(id);
+      if (now - seen > this.#limits.idle || now - started > this.#limits.longest) this.#sessions.delete(id);
     }
     const session = token && this.#vault.hasPassword() ? this.#sessions.get(digest(token).toString('hex')) : undefined;
     if (!session) return null;
