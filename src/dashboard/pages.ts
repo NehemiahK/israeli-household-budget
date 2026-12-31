@@ -1,6 +1,6 @@
 import { displayName, type Login } from '../logins.ts';
 import {
-  addMonths, monthOf, months, type Account, type Basis, type Entry, type Kind, type Month, type Report,
+  instalmentOf, isLaterPayment, addMonths, monthOf, months, type Account, type Basis, type Entry, type Kind, type Month, type Report,
 } from '../report.ts';
 import { html, longDay, longMonth, money, monthName, shortDay, shortMonth, type Html } from './html.ts';
 
@@ -194,8 +194,15 @@ function largest(report: Report, month: Month, basis: Basis): Html {
     monthOf(entry, basis) === month.month).sort((a, b) => a.amount - b.amount).slice(0, 7);
   if (rows.length === 0) return html`<p class="empty">Nothing spent this month.</p>`;
   return html`<ul class="lines">${rows.map(entry => html`<li>${swatch(loginOf(report, entry.accountId))}<span class="what"><bdi>${entry.description}</bdi>
-<small>${shortDay(entry.day)} · ${displayName(loginOf(report, entry.accountId))}</small></span><b>${money(-entry.amount)}</b></li>`)}</ul>
+<small>${whenOf(entry)} · ${displayName(loginOf(report, entry.accountId))}</small></span><b>${money(-entry.amount)}</b></li>`)}</ul>
 <a class="more" href="${link('/transactions', { month: month.month, by: basis === 'bill' ? 'bill' : undefined })}">All transactions in ${monthName(month.month)}</a>`;
+}
+
+/** Says why an old or repeated purchase is in this month's list. */
+function whenOf(entry: Entry): string {
+  const payment = instalmentOf(entry);
+  if (payment) return `Payment ${payment.number} of ${payment.total}, billed ${shortDay(entry.billDay)}`;
+  return isLaterPayment(entry) ? `Bought ${shortDay(entry.day)}, billed ${shortDay(entry.billDay)}` : shortDay(entry.day);
 }
 
 const accountOf = (report: Report, id: number) => report.accounts.find(account => account.id === id)!;
@@ -260,7 +267,9 @@ ${pages > 1 && html`<nav class="pages" aria-label="Pages">${page > 1 && html`<a 
 }
 
 function ledgerRow(report: Report, entry: Entry): Html {
+  const payment = instalmentOf(entry);
   const tags = [
+    payment !== null && `Payment ${payment.number} of ${payment.total}`,
     entry.kind === 'card payment' && 'Card bill, not counted again',
     entry.kind === 'other currency' && `In ${entry.currency}, not counted`,
     !entry.itemised && 'No details',

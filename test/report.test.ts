@@ -55,6 +55,18 @@ test('a later instalment counts when it is billed, not when it was bought', () =
   assert.deepEqual(data.entries.map(entry => monthOf(entry, 'purchase')).sort(), ['2026-05', '2026-06']);
 });
 
+test('a numbered payment counts by its number, however soon it is billed', () => {
+  const plan = (day: string, billed: string, memo: string): Row => [day, billed, -5, { memo }];
+  const month = (row: Row) => monthOf(report({ cal: [row] }).entries[0]!, 'purchase');
+  assert.equal(month(plan('2026-05-02', '2026-05-10', '1 מתוך 7 - סכום העסקה ₪35.00')), '2026-05');
+  assert.equal(month(plan('2026-05-02', '2026-06-10', '2 מתוך 7 - סכום העסקה ₪35.00')), '2026-06');
+  assert.equal(month(plan('2026-05-28', '2026-06-02', 'תשלום 2 מתוך 3')), '2026-06');
+  assert.equal(month(plan('2026-03-28', '2026-06-02', 'תשלום 1 מתוך 3')), '2026-03');
+  for (const memo of ['', '9 מתוך 7', '0 מתוך 7', '1 מתוך 1', 'הנחה 2 מתוך 3']) {
+    assert.equal(month(plan('2026-05-28', '2026-06-02', memo)), '2026-05', memo);
+  }
+});
+
 test('work-paid amounts are kept apart, and only on rows with the work note', () => {
   const data = report({ cal: [
     ['2026-06-01', '2026-07-02', -20, { originalAmount: -100, memo: 'שולם מתקציב' }],

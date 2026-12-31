@@ -4,7 +4,7 @@ import { request, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { html, money } from '../src/dashboard/html.ts';
-import { axis, chartTop, defaultMonth, matches } from '../src/dashboard/pages.ts';
+import { axis, chartTop, defaultMonth, matches, overview, transactions } from '../src/dashboard/pages.ts';
 import { dashboard } from '../src/dashboard/server.ts';
 import { openDb, saveAccounts } from '../src/db.ts';
 import { demoDb } from '../src/demo.ts';
@@ -160,4 +160,17 @@ test('logins past the eighth share one grey series, and are still told apart by 
     [...names.slice(0, 8).map((name, i) => `${i + 1} ${name}`), '0 Other logins']);
   for (const name of names) assert.match(body, new RegExp(`${name} 100\\d`));
   assert.match(body, /<th class="n">Card 10<\/th>/);
+});
+
+test('an instalment says which payment it is', async () => {
+  const db = openDb(':memory:');
+  const login = addLogin(db, { company: 'cal', name: 'Cal' });
+  db.prepare("INSERT INTO sync_runs (login_id, started_at, status) VALUES (?, ?, 'ok')").run(login, NOW.toISOString());
+  saveAccounts(db, login, 1, new Date('2026-01-01'), [{ accountNumber: '1', currency: 'ILS', txns: [{
+    date: '2026-01-28T09:00:00Z', processedDate: '2026-06-02T09:00:00Z', originalAmount: -60, originalCurrency: 'ILS',
+    chargedAmount: -5, description: 'Course', status: 'completed', memo: '5 מתוך 12',
+  }] }]);
+  const report = loadReport(db, NOW);
+  assert.match(overview(report, new URLSearchParams('month=2026-06'), 'read', NOW), /Payment 5 of 12, billed 2 Jun/);
+  assert.match(transactions(report, new URLSearchParams('month=2026-06')), /class="tag">Payment 5 of 12</);
 });

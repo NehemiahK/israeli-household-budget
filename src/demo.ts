@@ -43,7 +43,7 @@ export function demoDb(now = new Date()): DatabaseSync {
           : txn(date, billed, amount, shop));
       }
       if (accountNumber === '1001') rows.push(txn(day(6, 12), billed, -199.9, 'Demo Furniture',
-        { originalAmount: -1199.4, installments: { number: 6 - ago, total: 6 } }));
+        { originalAmount: -1199.4, installments: { number: 6 - ago, total: 6 }, memo: `תשלום ${6 - ago} מתוך 6` }));
       if (accountNumber === '3001' && ago === 2) rows.push(txn(day(2, 20), billed, 140, 'Demo Shoes refund'));
       const total = round(rows.reduce((sum, row) => sum + row.chargedAmount, 0));
       if (Date.parse(billed) <= now.getTime() && total !== 0) {

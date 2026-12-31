@@ -46,7 +46,13 @@ export interface Report {
   syncs: Sync[];
 }
 
-/** An instalment keeps its original purchase date, so a long gap means a later payment. */
+/** Which payment of a plan this is, from the card company's note: `2 מתוך 7` is payment 2 of 7. */
+export function instalmentOf({ memo }: Pick<Entry, 'memo'>): { number: number; total: number } | null {
+  const [, number, total] = (/(?:^|תשלום )(\d{1,3}) מתוך (\d{1,3})(?!\d)/.exec(memo) ?? []).map(Number);
+  return number && total && total > 1 && number <= total ? { number, total } : null;
+}
+
+/** An instalment keeps its original purchase date. With no note, a long gap means a later payment. */
 const INSTALMENT_GAP_DAYS = 45;
 const WORK_NOTE = 'מתקציב';
 const gapDays = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000;
@@ -118,10 +124,14 @@ export function loadReport(db: DatabaseSync, now = new Date()): Report {
   };
 }
 
-function dayOf(entry: Entry, basis: Basis): string {
-  const late = basis === 'bill' || gapDays(entry.day, entry.billDay) > INSTALMENT_GAP_DAYS;
-  return late ? entry.billDay : entry.day;
+/** True for the second payment of a plan onwards: it counts when it is billed. */
+export function isLaterPayment(entry: Entry): boolean {
+  const payment = instalmentOf(entry);
+  return payment ? payment.number > 1 : gapDays(entry.day, entry.billDay) > INSTALMENT_GAP_DAYS;
 }
+
+const dayOf = (entry: Entry, basis: Basis): string =>
+  basis === 'bill' || isLaterPayment(entry) ? entry.billDay : entry.day;
 
 /** The month (`YYYY-MM`) an entry counts in. */
 export const monthOf = (entry: Entry, basis: Basis): string => dayOf(entry, basis).slice(0, 7);
