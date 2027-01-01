@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lets phones on the home Wi-Fi open the dashboard, view only. Safe to run again.
+# Lets phones on the home Wi-Fi open the dashboard and sort spending. Safe to run again.
 # Add --new-certificate if the address changed or the certificate ran out; phones then need the new one.
 # Run as your normal user: bash deploy/pi/phone.sh
 set -euo pipefail

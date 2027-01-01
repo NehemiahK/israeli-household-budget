@@ -4,7 +4,8 @@ See what your household spends, from your Leumi, Max and Cal accounts. It runs o
 computer, and everything stays there.
 
 - Fetches new transactions once a day
-- Shows spending by month, by category and by card, with search
+- Shows spending by month, by category and by card, with search, and what is left over
+- Keeps savings, loan repayments and transfers apart from spending
 - Counts a card purchase once, not again when the bill is paid
 - Any number of logins, so a couple can see everything together
 
@@ -59,9 +60,12 @@ If a login fails twice, the app stops trying, because more could lock your accou
 ## Categories
 
 Every purchase gets a category by itself: the card company's own one, the one the same shop has elsewhere, or a guess
-from the shop's name. To change it, open **Transactions** and choose the category next to the purchase.
-Use your choice for everything with that name or only that purchase, and add a category by typing its
-name. Your choices are kept in the database, and so in its backups.
+from the shop's name. To change it, open **Transactions**, choose the category next to the purchase and pick another.
+Use your choice for everything with that name or only that purchase, or add a category of your own.
+**Sort shops with no category**, on the overview, goes through the unknown ones, the most money first. Your choices are kept in the database, and so in its backups.
+
+**Loans**, **Savings** and **Transfers** count as money moved, not spent, and are shown apart. If one of those payments
+was really spending, give it another category. Bit and PayBox payments count as spending.
 
 ## Everyday tasks
 

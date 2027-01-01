@@ -156,10 +156,12 @@ test('a login can be added, renamed, paused and removed, and its details never c
   const running = await get('/logins');
   assert.match(running.body, /Signing in and fetching/);
   assert.match(running.body, /http-equiv="refresh"/);
+  assert.match(running.body, /aria-current="step">Fetch/);
   assert.equal((await post('/logins/1/remove', { history: 'delete' })).status, 409);
   finish();
   await settled();
   assert.deepEqual(bank.calls, ['max made-up-user']);
+  assert.doesNotMatch((await get('/logins')).body, /class="steps"/);
   assert.equal((await post('/logins', { company: 'cal', name: 'DANA', ...SECRET })).status, 400);
   assert.equal((await get('/')).status, 200);
   await post('/logins/1/rename', { name: 'Dana gold' });
@@ -285,6 +287,8 @@ test('a backup can be downloaded and restored, and bank logins must then be ente
   const { body } = await get('/logins');
   assert.match(body, /Dana/);
   assert.match(body, /aren’t saved here/);
+  const notice = /class="notice".*?<\/div>/s.exec((await get('/')).body)![0];
+  assert.deepEqual([notice.match(/<li>/g)?.length, /href="\/logins\/1"/.test(notice)], [1, true]);
   assert.equal(vault.readLogin({ id: 1, company: 'max' }), null);
   assert.ok(listBackups(paths).some(backup => backup.name.startsWith('before-restore')));
   assert.equal(bank.calls.length, 1);
@@ -323,7 +327,8 @@ test('a category can be chosen for one transaction or a whole shop, and undone',
   assert.match((await get('/transactions/1?back=month%3D2025-12')).body, /All 2 with this name/);
 
   const saved = await post('/transactions/1', { category: 'Groceries', new: '', scope: 'shop', back: 'month=2025-12' });
-  assert.deepEqual([saved.status, saved.to], [303, '/transactions?month=2025-12']);
+  assert.deepEqual([saved.status, saved.to], [303, '/transactions?month=2025-12&done=1#t1']);
+  assert.match((await get('/transactions?month=2025-12&done=1')).body, /is now <b><bdi>Groceries<\/bdi><\/b>, here and wherever/);
   assert.deepEqual(await shown(), ['Groceries', 'Groceries']);
   await post('/transactions/50', { new: '<b>Pets', scope: 'one' });
   assert.deepEqual((await shown()).sort(), ['&lt;b&gt;Pets', 'Groceries']);
@@ -340,4 +345,27 @@ test('a category can be chosen for one transaction or a whole shop, and undone',
   // A new line in the address to return to must not become a header.
   const odd = await post('/transactions/1', { category: 'Cash', scope: 'one', back: '//evil.example\r\nSet-Cookie: x=1' });
   assert.match(odd.to!, /^\/transactions\?[^\r\n]*$/);
+});
+
+test('shops with no category are sorted one at a time, the most money first', async t => {
+  const { get, post, begin, settled, paths } = await browser(t);
+  await begin();
+  await post('/logins', { company: 'cal', name: 'Cal', ...SECRET });
+  await settled();
+  const db = openDb(paths.db);
+  const add = db.prepare(`INSERT INTO transactions SELECT ?, account_id, 'f' || ?, 1, NULL, day, processed_day, ?, currency, ?, original_currency,
+    ?, memo, status, first_seen_run, last_seen_run, bank_category, category FROM transactions WHERE id = 1`);
+  for (const [id, amount, name] of [[50, -9000, '<b>Big'], [51, 0, 'Club points'], [52, -400, 'shop']] as const) add.run(id, id, amount, amount, name);
+  db.close();
+  const shown = async (path: string) => /<h1>(.*?)<\/h1>/.exec((await get(path)).body)![1];
+  assert.match((await get('/')).body, /Sort 2 shops with no category/);
+  assert.equal(await shown('/sort'), '<bdi>&lt;b&gt;Big</bdi>');
+  assert.match((await get('/sort?skip=50')).body, /in 2 purchases/);
+  assert.equal(await shown('/sort?skip=50-1'), 'That’s the last one');
+  const saved = await post('/transactions/50', { category: 'Loans', scope: 'shop', from: 'sort', skip: '1-x\r\n' });
+  assert.equal(saved.to, '/sort?skip=1&done=50');
+  assert.match((await get(saved.to!)).body, /is now <b><bdi>Loans/);
+  assert.match((await get('/')).body, /was moved<\/a>, not spent/);
+  await post('/transactions/1', { category: 'Pets', scope: 'shop', from: 'sort' });
+  assert.equal(await shown('/sort'), 'Everything has a category');
 });

@@ -1,7 +1,8 @@
 # See it on your phone, at home
 
-For the [Raspberry Pi setup](raspberry-pi.md). Phones on your home Wi-Fi can open the dashboard, to look
-only: there is no page to see or change bank logins. It has its own password, which a couple can share.
+For the [Raspberry Pi setup](raspberry-pi.md). Phones on your home Wi-Fi can open the dashboard and
+choose categories. Nothing else can be changed there, and there is no page for bank logins. It has its own password,
+which a couple can share.
 
 It doesn't work away from home. Don't open a port on your router for it.
 
@@ -31,6 +32,9 @@ Pi's own name and address, and can't be used for any other website.
 4. **Add it to the home screen** from the browser's share or menu button.
 
 If the page is open but asks again for the password, that's normal after a week without use.
+
+**Updating from a version where phones could only look:** run `bash deploy/pi/phone.sh` again. Until then, a phone that tries
+to save a category says so. Categories can be changed once the first sync after the update has run.
 
 ## Later
 

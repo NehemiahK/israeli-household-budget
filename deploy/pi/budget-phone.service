@@ -1,5 +1,5 @@
 [Unit]
-Description=Budget dashboard for phones at home, view only
+Description=Budget dashboard for phones at home
 After=network-online.target
 Wants=network-online.target
 
@@ -14,7 +14,9 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=read-only
-ReadWritePaths=@DIR@/phone
+ReadWritePaths=@DIR@/phone @DIR@/data
+# It saves categories in the database, but can't change the backups.
+ReadOnlyPaths=-@DIR@/data/backups
 # Bank logins: this service has no use for them, so it cannot open them.
 InaccessiblePaths=-@DIR@/.env -@DIR@/key -@DIR@/data/private.json
 RestrictAddressFamilies=AF_INET AF_UNIX

@@ -54,6 +54,9 @@ test('names and card company categories land in one list', () => {
     'Bills': ['ניהול ואחזקת מבנים'], 'Gifts & donations': ['בית כנסת אקמי', 'בית הכנסת הגדול', 'ישיבת אקמי'],
   };
   for (const [category, names] of Object.entries(shops)) for (const name of names) assert.equal(of(name), category, name);
+  // Bit often pays for things, whatever the card company calls it; other transfers only move money.
+  for (const name of ['BIT', 'PAYBOX', 'העברה ב BIT']) assert.equal(of(name, 'העברת כספים'), 'Bit & PayBox', name);
+  assert.deepEqual([of('העברה דיגיטל'), of('x', 'העברת כספים'), of('נטו חסכון')], ['Transfers', 'Transfers', 'Groceries']);
   // Money lent to you is not a repayment.
   assert.equal(of('העמדת הלוואה'), 'Uncategorised');
   // Short words inside longer ones are not a match.
@@ -74,11 +77,12 @@ test('a choice beats the card company, which beats the same shop elsewhere, whic
   assert.deepEqual([categories(db)[1], categories(db)[3]], ['Travel: chosen', 'Cash: shop']);
 });
 
-test('only spending has a category, and categories add up to what was spent', () => {
+test('only money spent or moved has a category, and categories add up to what was spent', () => {
   const report = loadReport(demoDb(NOW), NOW);
-  for (const entry of report.entries) assert.equal(entry.category !== '', entry.kind === 'spending');
+  for (const entry of report.entries) assert.equal(entry.category !== '', entry.kind === 'spending' || entry.kind === 'moved');
   for (const month of months(report, 'purchase')) {
     assert.equal([...month.byCategory.values()].reduce((sum, spent) => sum + spent, 0), month.spent);
+    assert.equal([...month.movedBy.values()].reduce((sum, moved) => sum + moved, 0), month.moved);
   }
 });
 

@@ -14,8 +14,8 @@ const WORDS: readonly (readonly [category: string, words: string])[] = [
   ['Eating out', `מסעד|קפה|בתי קפה|מזון מהיר|פיצה|פיצרי|בורגר|המבורגר|שווארמה|פלאפל|סושי|גליד(?:ה|ות|רי)|ביסקוטי|מאפה נאמן|ארומה|מקדונלד|רולדין|וולט${END}|תן ביס|סיבוס|wolt|10bis|cibus|mcdonald|restaurant|cafe|coffee|pizza|burger`],
   ['Health', `רפוא|בריאות|סופר[ -]?פארם|פארם|בית מרקחת|בתי מרקחת|מרקחת|מכבי שירותי|קרן מכבי|מכבידנט|מגן דוד אדום|כללית|מאוחדת|רופא|מרפא|שיניים|אופטיק|pharm|super-?pharm|clinic|dental`],
   ['Home', 'ריהוט|רהיט|עיצוב הבית|בית וגן|כלי בית|לבית|מוצרי חשמל|חשמל ו?אלקטרוניקה|חשמל ומחשבים|אלקטרוניקה|מחשבים|חומרי בניין|איקאה|הום סנטר|ikea|ksp|furniture'],
-  ['Groceries', `מזון|סופר|מכולת|מינימרקט|מרכול|שופרסל|רמי לוי|ויקטורי|יוחננוף|אושר עד|טיב טעם|חצי חינם|יינות ביתן|קרפור|מאפיי?ת|מאפיה|מאפייה|ירקות|פירות|קצבי|am:pm|supermarket|grocer|carrefour`],
-  ['Transport', `רכב|תחבורה|אנרגיה|דלק${END}|תחנת דלק|פז${END}|סונול|דור אלון|אגד${END}|מטרופולין|רב[ -]?קו|מונית|מוניות|פנגו|סלופארק|חניון|חניוני|חניה|חנייה|כביש 6|דרך ארץ|מוסך|צמיג|gett${END}|yango|pango|cellopark|fuel|parking|taxi|uber`],
+  ['Groceries', `מזון|סופר|מכולת|מינימרקט|מרכול|שופרסל|רמי לוי|ויקטורי|יוחננוף|אושר עד|טיב טעם|חצי חינם|יינות ביתן|קרפור|מאפיי?ת|מאפיה|מאפייה|ירקות|פירות|קצבי|נטו חי?סכון|am:pm|supermarket|grocer|carrefour`],
+  ['Transport', `רכב|תחבורה|אנרגיה|דלק${END}|תחנת דלק|פז${END}|סונול|דור אלון|אגד${END}|מטרופולין|רב[ -]?קו|מונית|מוניות|פנגו|סלופארק|חניון|חניוני|חניה|חנייה|כביש 6|חוצה צפון|דרך ארץ|מוסך|צמיג|gett${END}|yango|pango|cellopark|fuel|parking|taxi|uber`],
   ['Bills', `חברת החשמל|חשמל|תאגיד|מים${END}|ארנונה|עיריית|גז${END}|אמישראגז|פזגז|סופרגז|בזק|סלקום|פרטנר|פלאפון|גולן טלקום|תקשורת|אינטרנט|ו?ועד בית|ו?אחזקת מבנים|electric|internet`],
   ['Housing', `שכירות|שכר דירה|ל?משכנתא|ל?משכנת${END}|mortgage|rent${END}(?! a)`],
   ['Clothing', `ביגוד|אופנה|הנעלה|הלבשה|נעלי|קסטרו|תמנון${END}|קיווי${END}|zara|h&m|shein|terminal x|cloth|shoes`],
@@ -28,17 +28,23 @@ const WORDS: readonly (readonly [category: string, words: string])[] = [
   ['Cash', `כספומט|משיכת מזומן|מזומן|מט"ח|atm${END}|cash withdrawal`],
   ['Gifts & donations', `תרומ|עמותת|(?:בית|בתי) ה?כנסת|ישיבת|מתנות|gift|donat`],
   ['Shopping', 'קניות|קוסמטיקה|טיפוח|קרביץ|זול סטוק|לאומי בונוס|amazon|aliexpress|ebay|temu'],
-  ['Transfers', `העברה|העברת|העברות|ביט${END}|פייבוקס|bit${END}|paybox|transfer`],
+  // Mostly paying people for things, so it is spending, unlike a transfer between accounts.
+  ['Bit & PayBox', `ביט${END}|פייבוקס|bit${END}|paybox`],
+  ['Transfers', 'העברה|העברת|העברות|transfer'],
 ];
 const PATTERNS = WORDS.map(([category, words]) => [category, new RegExp(`(?<!\\p{L})(?:${words})`, 'iu')] as const);
 
 export const CATEGORIES: readonly string[] = WORDS.map(([category]) => category).sort();
 
+/** Money that went to another account or paid back a loan. It is shown apart from spending. */
+const MOVED = new Set(['Loans', 'Savings', 'Transfers']);
+export const isMoved = (category: string) => MOVED.has(category);
+
 const guess = (text: string) => PATTERNS.find(([, pattern]) => pattern.test(text))?.[0];
 /** Companies' own categories that say nothing: "miscellaneous". */
 const EMPTY = new Set(['שונות']);
-/** These cover both fuel and home bills, so a shop's name that says which one comes first. */
-const VAGUE = new Set(['אנרגיה', 'דלק, חשמל וגז']);
+/** These cover fuel and home bills, or Bit and real transfers, so a name that says which one comes first. */
+const VAGUE = new Set(['אנרגיה', 'דלק, חשמל וגז', 'העברת כספים']);
 /** A company's own category that fits none of ours is shown as it is, so that nothing is hidden. */
 const fromBank = (name: string | null) => name && !EMPTY.has(name) ? guess(name) ?? name : null;
 

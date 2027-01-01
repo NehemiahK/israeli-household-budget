@@ -1,12 +1,13 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { LEDGER, matchBills, type Bill } from './bills.ts';
-import { categoriser, UNCATEGORISED, type Source } from './categories.ts';
+import { categoriser, isMoved, shopKey, UNCATEGORISED, type Source } from './categories.ts';
 import { israelDay } from './db.ts';
 import { listLogins, type Company, type Login } from './logins.ts';
 
 /** Count a purchase in the month it was made, or in the month its card bill was due. */
 export type Basis = 'purchase' | 'bill';
-export type Kind = 'spending' | 'income' | 'card payment' | 'other currency';
+/** `moved` is money out that was not spent: to savings, to another account, or paying back a loan. */
+export type Kind = 'spending' | 'moved' | 'income' | 'card payment' | 'other currency';
 
 /** One line of the budget. Amounts are in agorot; money out is negative. */
 export interface Entry {
@@ -25,7 +26,7 @@ export interface Entry {
   kind: Kind;
   /** False for the part of a card payment that no saved purchase explains. */
   itemised: boolean;
-  /** Only spending has one; empty for anything else. */
+  /** Only money spent or moved has one; empty for anything else. */
   category: string;
   categorySource: Source;
 }
@@ -89,7 +90,7 @@ export function loadReport(db: DatabaseSync, now = new Date()): Report {
     const workPaid = row.memo.includes(WORK_NOTE) ? Math.max(0, row.amount - original) : 0;
     const { category, source } = kind === 'spending'
       ? categorise({ description: row.description, bankCategory, chosenCategory }) : { category: '', source: 'none' as const };
-    return { ...row, kind, workPaid, itemised: !missing.has(id), category, categorySource: source };
+    return { ...row, kind: isMoved(category) ? 'moved' : kind, workPaid, itemised: !missing.has(id), category, categorySource: source };
   });
 
   const differing = bills.filter(bill => bill.state === 'differs');
@@ -153,18 +154,25 @@ export interface Month {
   month: string;
   /** Positive: money spent, less refunds. */
   spent: number;
+  /** Positive: money that left, but was not spent. */
+  moved: number;
   income: number;
   workPaid: number;
   byAccount: Map<number, number>;
   byCategory: Map<string, number>;
+  movedBy: Map<string, number>;
 }
 
 export function summarise(month: string, entries: readonly Entry[]): Month {
   const result: Month = {
-    month, spent: 0, income: 0, workPaid: 0, byAccount: new Map(), byCategory: new Map(),
+    month, spent: 0, moved: 0, income: 0, workPaid: 0, byAccount: new Map(), byCategory: new Map(), movedBy: new Map(),
   };
   for (const entry of entries) {
     if (entry.kind === 'income') result.income += entry.amount;
+    if (entry.kind === 'moved') {
+      result.moved -= entry.amount;
+      result.movedBy.set(entry.category, (result.movedBy.get(entry.category) ?? 0) - entry.amount);
+    }
     if (entry.kind !== 'spending') continue;
     result.spent -= entry.amount;
     result.workPaid += entry.workPaid;
@@ -172,6 +180,31 @@ export function summarise(month: string, entries: readonly Entry[]): Month {
     result.byCategory.set(entry.category, (result.byCategory.get(entry.category) ?? 0) - entry.amount);
   }
   return result;
+}
+
+export type Saved = Entry & { id: number };
+const isSaved = (entry: Entry): entry is Saved => entry.id !== null;
+/** What a person can choose a category for: money out, except a bill difference, which is no transaction. */
+export const categorisable = (report: Report): Saved[] =>
+  report.entries.filter(isSaved).filter(entry => entry.kind === 'spending' || entry.kind === 'moved');
+
+export interface Shop { description: string; entries: Saved[]; spent: number }
+
+/** Shops with no category, the most money first. Notes of ₪0, such as club points, are left out. */
+export function unsortedShops(report: Report): Shop[] {
+  const weight = (entries: readonly Saved[]) => entries.reduce((sum, entry) => sum + Math.abs(entry.amount) + entry.workPaid, 0);
+  const shops = Map.groupBy(categorisable(report).filter(entry => entry.category === UNCATEGORISED), entry => shopKey(entry.description));
+  return [...shops.values()].filter(entries => weight(entries) > 0).sort((a, b) => weight(b) - weight(a))
+    .map(entries => ({ description: entries[0]!.description, entries, spent: -entries.reduce((sum, entry) => sum + entry.amount, 0) }));
+}
+
+/** What a month usually comes to: the middle one of up to six whole months before it. Null with fewer than three. */
+export function usualSpent(all: readonly Month[], index: number, report: Report): number | null {
+  const whole = all.slice(0, index).filter((_, i) => i > 0 || report.from.endsWith('-01')).slice(-6)
+    .map(month => month.spent).sort((a, b) => a - b);
+  if (whole.length < 3) return null;
+  const middle = whole.length >> 1;
+  return whole.length % 2 ? whole[middle]! : Math.round((whole[middle - 1]! + whole[middle]!) / 2);
 }
 
 /** Every month the report covers, oldest first, up to today. */

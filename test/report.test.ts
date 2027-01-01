@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { openDb, saveAccounts, type Txn } from '../src/db.ts';
 import { demoDb } from '../src/demo.ts';
 import { addLogin, type Company } from '../src/logins.ts';
-import { loadReport, monthOf, months, summarise } from '../src/report.ts';
+import { loadReport, monthOf, months, summarise, usualSpent } from '../src/report.ts';
 
 const NOW = new Date('2026-06-20T09:00:00Z');
 type Row = [day: string, billed: string, amount: number, over?: Partial<Txn>];
@@ -50,6 +50,21 @@ test('what a bill does not explain still counts, once, and is marked', () => {
   assert.equal(summarise('all', data.entries).spent, 8000);
 });
 
+test('loans, savings and transfers are moved, not spent', () => {
+  const data = report({ leumi: [['2026-05-01', '2026-05-01', 100], ['2026-05-03', '2026-05-03', -7],
+    ['2026-05-04', '2026-05-04', -60, { description: 'פרעון הלוואה' }], ['2026-05-05', '2026-05-05', -5, { description: 'Savings' }]] });
+  const [may] = months(data, 'purchase');
+  assert.deepEqual([may!.spent, may!.moved, may!.income], [700, 6500, 10000]);
+  assert.deepEqual([...may!.byAccount.values()], [700]);
+});
+
+test('a usual month is the middle of whole months before it, and needs three', () => {
+  const spend = (month: number, amount: number): Row => [`2026-0${month}-02`, `2026-0${month}-02`, -amount];
+  const data = report({ leumi: [spend(1, 999), spend(2, 10), spend(3, 30), spend(4, 20), spend(5, 500)] });
+  const all = months(data, 'purchase');
+  assert.deepEqual([3, 4, 5].map(index => usualSpent(all, index, data)), [null, 2000, 2500]);
+});
+
 test('a later instalment counts when it is billed, not when it was bought', () => {
   const data = report({ max: [['2026-01-10', '2026-06-02', -5], ['2026-05-28', '2026-07-02', -6]] });
   assert.deepEqual(data.entries.map(entry => monthOf(entry, 'purchase')).sort(), ['2026-05', '2026-06']);
@@ -90,7 +105,7 @@ test('demo data works on any date, and all its money is accounted for', () => {
     const bank = Number(db.prepare(
       "SELECT sum(t.amount) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN logins l ON l.id = a.login_id WHERE l.company = 'leumi'").get()!.n);
     const unpaid = data.upcoming.reduce((sum, bill) => sum + bill.total, 0);
-    assert.equal(all.income - all.spent, bank + unpaid, day);
+    assert.equal(all.income - all.spent - all.moved, bank + unpaid, day);
   }
 });
 

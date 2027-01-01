@@ -12,6 +12,7 @@ import { test } from 'node:test';
 import { Auth } from '../src/app/auth.ts';
 import { isHome, phoneView } from '../src/app/phone.ts';
 import { Vault } from '../src/app/vault.ts';
+import { editDb, readDb } from '../src/db.ts';
 import { demoDb } from '../src/demo.ts';
 
 const NAME = 'budget.local';
@@ -23,7 +24,7 @@ test('only home network addresses count as home', () => {
 });
 
 // The certificate is made on a Raspberry Pi, never on Windows.
-test('phones can look, over a checked connection, after signing in, and change nothing', { skip: process.platform === 'win32' }, async t => {
+test('phones can look, over a checked connection, after signing in, and change only categories', { skip: process.platform === 'win32' }, async t => {
   const dir = mkdtempSync(join(tmpdir(), 'budget-'));
   t.after(() => rmSync(dir, { recursive: true }));
   t.mock.method(console, 'error', () => {});
@@ -37,7 +38,10 @@ test('phones can look, over a checked connection, after signing in, and change n
   const codes: string[] = [];
   const auth = new Auth(new Vault({ vault: join(dir, 'private.json'), key: join(dir, 'key') }), code => codes.push(code));
   const hosts: string[] = [];
-  const server = phoneView({ open: () => demoDb(), auth, hosts, tls: { cert: read('server.crt'), key: read('server.key') } }).listen(0, '127.0.0.1');
+  const file = join(dir, 'budget.db');
+  demoDb().prepare('VACUUM INTO ?').run(file);
+  let edit = () => editDb(file);
+  const server = phoneView({ open: () => readDb(file), edit: () => edit(), auth, hosts, tls: { cert: read('server.crt'), key: read('server.key') } }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(() => server.close());
   const { port } = server.address() as AddressInfo;
@@ -67,10 +71,22 @@ test('phones can look, over a checked connection, after signing in, and change n
     assert.match(body, /Sign out/);
     assert.doesNotMatch(body, /href="\/(logins|settings)|npm run|undefined|NaN/);
     assert.match(body, /Groceries/);
-    assert.doesNotMatch(body, /href="\/transactions\/\d/, 'categories are shown, not changed');
   }
-  assert.equal((await send('GET', '/transactions/1')).status, 404);
-  assert.equal((await send('POST', '/transactions/1', 'category=Pets')).status, 404);
+  const before = readDb(file);
+  const id = before.prepare("SELECT id FROM transactions WHERE description = 'Demo Corner'").get()!.id;
+  before.close();
+  const pets = 'category=Pets&scope=shop&from=sort';
+  assert.match((await send('GET', '/sort')).body, /Demo Corner/);
+  assert.match((await send('GET', `/transactions/${id}`)).body, /value="Pets"/);
+  assert.equal((await send('POST', `/transactions/${id}`, pets, { origin: 'https://evil.example' })).status, 403);
+  // A phone service installed before it could save gets told what to do.
+  edit = () => readDb(file);
+  const refused = await send('POST', `/transactions/${id}`, pets);
+  assert.deepEqual([refused.status, /deploy\/pi\/phone\.sh/.test(refused.body)], [403, true]);
+  edit = () => editDb(file);
+  assert.equal((await send('POST', `/transactions/${id}`, pets)).to, `/sort?skip=&done=${id}`);
+  assert.match((await send('GET', '/sort')).body, /Everything has a category/);
+  assert.equal((await send('GET', '/transactions/999999')).status, 404);
   for (const path of ['/logins', '/logins/new', '/settings', '/settings/backup']) {
     assert.equal((await send('GET', path)).status, 404, path);
     assert.equal((await send('POST', path)).status, 404, path);
@@ -78,6 +94,7 @@ test('phones can look, over a checked connection, after signing in, and change n
   assert.equal((await send('GET', '/', '', { host: 'evil.example' })).status, 403);
   assert.equal((await send('POST', '/signout')).to, '/signin');
   assert.equal((await send('GET', '/')).to, '/signin');
+  assert.equal((await send('POST', `/transactions/${id}`, pets)).to, '/signin');
   assert.equal((await send('POST', '/signin', 'password=wrong')).status, 403);
   assert.equal((await send('POST', '/signin', new URLSearchParams({ password: PASSWORD }).toString())).to, '/');
 });

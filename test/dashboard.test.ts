@@ -174,3 +174,17 @@ test('an instalment says which payment it is', async () => {
   assert.match(overview(report, new URLSearchParams('month=2026-06'), 'read', NOW), /Payment 5 of 12, billed 2 Jun/);
   assert.match(transactions(report, new URLSearchParams('month=2026-06')), /class="tag">Payment 5 of 12</);
 });
+
+test('the next card bills are what is due first, with later ones apart', async () => {
+  const { body } = await get('/');
+  const report = loadReport(demoDb(NOW), NOW);
+  const first = report.upcoming.filter(bill => bill.day === report.upcoming[0]!.day).reduce((sum, bill) => sum - bill.total, 0);
+  assert.match(body, new RegExp(`Next card bills</span><b>${money(first, 0)}</b>`));
+});
+
+test('a dashboard that only shows offers no way to change, and its largest purchases can be found', async () => {
+  const { body } = await get('/?month=2026-05');
+  assert.doesNotMatch(body, /href="\/(sort|transactions\/\d)/);
+  const [, to] = /<ul class="lines"><li><a href="([^"]+)"/.exec(body)!;
+  assert.match((await get(to!.replaceAll('&amp;', '&'))).body, /<b>1<\/b> transaction /);
+});

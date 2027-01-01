@@ -1,51 +1,27 @@
 import { existsSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { DatabaseSync } from 'node:sqlite';
-import { CATEGORIES, chooseCategory, shopKey, UNCATEGORISED } from '../categories.ts';
-import { overview, problem, transactions } from '../dashboard/pages.ts';
+import { overview, problem, transactions, type Warning } from '../dashboard/pages.ts';
 import { FILES, HEADERS, isLocal } from '../dashboard/server.ts';
 import { israelDay, openDb, transaction } from '../db.ts';
 import { addLogin, COMPANIES, displayName, findLogin, listLogins, type Company, type Login } from '../logins.ts';
 import type { Paths } from '../paths.ts';
-import { loadReport, type Entry } from '../report.ts';
+import { loadReport } from '../report.ts';
 import { failuresInARow, latestRun, MAX_FAILURES } from '../runs.ts';
 import type { Auth, Outcome } from './auth.ts';
 import { backupBefore, listBackups, readBackup, restore } from './backups.ts';
 import type { Daily } from './daily.ts';
-import { categoryPage, editLoginPage, loginsPage, newLoginPage, removeLoginPage, settingsPage, setupPage, signInPage, type LoginState } from './pages.ts';
+import { cleanName, FORM_BYTES, readBody, Refusal } from './forms.ts';
+import { editLoginPage, loginsPage, newLoginPage, removeLoginPage, settingsPage, setupPage, signInPage, type LoginState } from './pages.ts';
+import { saveSpending, spendingPage } from './spending.ts';
 import type { Vault } from './vault.ts';
 
 const COOKIE = 'budget_session';
-export const FORM_BYTES = 64 * 1024;
 const BACKUP_BYTES = 200 * 1024 * 1024;
 const LATE_BACKUP_MS = 3 * 86_400_000;
 
 type Reply = { status?: number; page?: string; to?: string; cookie?: string; download?: { name: string; body: Buffer } };
 export interface AppOptions { paths: Paths; vault: Vault; auth: Auth; daily: Daily; now?: () => Date }
-
-/** An error whose message is meant for the person using the app. */
-export class Refusal extends Error {
-  readonly status: number;
-  constructor(message: string, status = 400) { super(message); this.status = status; }
-}
-
-export async function readBody(request: IncomingMessage, limit: number): Promise<Buffer> {
-  const chunks: Buffer[] = [];
-  let length = 0;
-  for await (const chunk of request as AsyncIterable<Buffer>) {
-    length += chunk.length;
-    if (length > limit) throw new Refusal('That is too large.', 413);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks);
-}
-
-/** Letters that are invisible or change the text direction could make one name pass for another. */
-function cleanName(value: string, what = 'the login'): string {
-  const name = value.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim();
-  if (!name || name.length > 40) throw new Refusal(`Give ${what} a name of up to 40 letters.`);
-  return name;
-}
 
 function credentialsFrom(form: URLSearchParams) {
   const [username, password] = [form.get('username')?.trim() ?? '', form.get('password') ?? ''];
@@ -84,15 +60,15 @@ export function budgetApp({ paths, vault, auth, daily, now = () => new Date() }:
   const start = (id: number, force: boolean) => void daily.sync(id, force)
     .catch(error => console.error(`Sync failed: ${error instanceof Error ? error.message : 'unknown error'}`));
 
-  function warnings(): string[] {
+  function warnings(): Warning[] {
     const newest = listBackups(paths)[0];
     const started = withDb(db => db.prepare('SELECT min(started_at) AS at FROM sync_runs').get()!.at);
     const since = newest?.at.getTime() ?? (started ? Date.parse(String(started)) : now().getTime());
     return [
       ...withDb(statesOf).filter(state => !state.ready && !state.login.paused)
-        .map(state => `${displayName(state.login)} needs its username and password.`),
+        .map(({ login }) => ({ loginId: login.id, text: `${displayName(login)} needs its username and password.`, to: `/logins/${login.id}`, action: 'Enter them' })),
       ...(daily.backupProblem || now().getTime() - since > LATE_BACKUP_MS
-        ? ['The daily backup is not working. Check that the disk is not full.'] : []),
+        ? [{ text: 'The daily backup is not working. Check that the disk is not full.', to: '/settings', action: 'Download one now' }] : []),
     ];
   }
 
@@ -100,10 +76,10 @@ export function budgetApp({ paths, vault, auth, daily, now = () => new Date() }:
     if (path === '/' || path === '/transactions') {
       const report = withDb(db => loadReport(db, now()));
       if (report.accounts.length === 0) return { to: report.logins.length === 0 ? '/logins/new' : '/logins' };
-      return { page: path === '/' ? overview(report, query, 'app', now(), warnings()) : transactions(report, query, 'app', message) };
+      return { page: path === '/' ? overview(report, query, 'app', now(), warnings()) : transactions(report, query, 'app') };
     }
     if (path === '/logins') return { page: loginsPage(withDb(statesOf), message) };
-    if (path === '/logins/new') return { page: newLoginPage() };
+    if (path === '/logins/new') return { page: newLoginPage({}, undefined, withDb(listLogins).length === 0) };
     if (path === '/settings') return { page: settingsPage(listBackups(paths), message) };
     if (path === '/settings/backup') {
       await daily.backUp();
@@ -112,46 +88,14 @@ export function budgetApp({ paths, vault, auth, daily, now = () => new Date() }:
       if (!body) throw new Refusal('The backup could not be made. Check that the disk is not full.', 500);
       return { download: { name, body } };
     }
-    const [, spending] = /^\/transactions\/(\d+)$/.exec(path) ?? [];
-    if (spending) {
-      const { entry, used, same } = withDb(db => spendingAt(db, Number(spending)));
-      return { page: categoryPage(entry, used, same, listAt(query.get('back'))) };
-    }
+    const page = withDb(db => spendingPage(db, path, query, 'app', now()));
+    if (page) return { page };
     const [, id, remove] = /^\/logins\/(\d+)(\/remove)?$/.exec(path) ?? [];
     if (id) {
       const login = loginAt(id);
       return { page: remove ? removeLoginPage(login, withDb(db => countOf(db, login.id))) : editLoginPage(login, vault.readLogin(login) !== null, isStopped(login)) };
     }
     throw new Refusal('There is nothing at this address.', 404);
-  }
-
-  /** The list to return to, rebuilt so that it can only ever be one of our own addresses. */
-  const listAt = (back: string | null) => new URLSearchParams(back ?? '').toString();
-
-  function spendingAt(db: DatabaseSync, id: number) {
-    const spending = loadReport(db, now()).entries.filter(entry => entry.kind === 'spending');
-    const entry = spending.find((item): item is Entry & { id: number } => item.id === id);
-    if (!entry) throw new Refusal('That transaction is no longer here.', 404);
-    return { entry, used: [...new Set(spending.map(item => item.category))],
-      same: spending.filter(item => item.id !== null && shopKey(item.description) === shopKey(entry.description)).length };
-  }
-
-  function changeCategory(id: number, form: URLSearchParams): Reply & { message?: string } {
-    const back = listAt(form.get('back'));
-    const scope = form.get('scope');
-    if (scope !== 'shop' && scope !== 'one') throw new Refusal('Choose what to use the category for.');
-    const typed = form.get('new')?.trim();
-    const picked = typed ? cleanName(typed, 'the category') : form.get('category') ?? '';
-    return withDb(db => {
-      const { entry, used } = spendingAt(db, id);
-      // The same name in other capitals is the same category.
-      const known = [...CATEGORIES, ...used].find(name => name.toLowerCase() === picked.toLowerCase());
-      if (picked && !known && !typed) throw new Refusal('Choose a category from the list.');
-      if (picked.toLowerCase() === UNCATEGORISED.toLowerCase()) throw new Refusal('Choose another name for the category.');
-      transaction(db, () => chooseCategory(db, entry, picked ? known ?? picked : null, scope === 'shop'));
-      const { category } = spendingAt(db, id).entry;
-      return { to: `/transactions${back && `?${back}`}`, message: `${entry.description} is now ${category}${scope === 'shop' ? ', here and wherever the name is the same' : ''}.` };
-    });
   }
 
   function rename(id: number | null, name: string, db: DatabaseSync): void {
@@ -244,12 +188,12 @@ export function budgetApp({ paths, vault, auth, daily, now = () => new Date() }:
         start(id, false);
         return { to: '/logins' };
       } catch (error) {
-        if (error instanceof Refusal) return { status: error.status, page: newLoginPage({ company, name: typed }, error.message) };
+        if (error instanceof Refusal) return { status: error.status, page: newLoginPage({ company, name: typed }, error.message, withDb(listLogins).length === 0) };
         throw error;
       }
     }
-    const [, spending] = /^\/transactions\/(\d+)$/.exec(path) ?? [];
-    if (spending) return changeCategory(Number(spending), form);
+    const to = withDb(db => saveSpending(db, path, form, now()));
+    if (to) return { to };
     const [, id, action] = /^\/logins\/(\d+)\/([a-z]+)$/.exec(path) ?? [];
     if (id && action) return changeLogin(loginAt(id), action, form);
     throw new Refusal('There is nothing at this address.', 404);
@@ -297,7 +241,7 @@ export function budgetApp({ paths, vault, auth, daily, now = () => new Date() }:
       if (message && next) next.message = message;
       return reply;
     }
-    const shows = path === '/logins' || path === '/settings' || path === '/transactions';
+    const shows = path === '/logins' || path === '/settings';
     const message = shows ? session.message : undefined;
     if (shows) delete session.message;
     return get(path, new URLSearchParams(search), message);

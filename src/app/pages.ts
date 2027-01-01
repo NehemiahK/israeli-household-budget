@@ -1,8 +1,8 @@
-import { CATEGORIES, UNCATEGORISED, type Source } from '../categories.ts';
-import { html, longDay, money, type Html } from '../dashboard/html.ts';
-import { header, page, syncTime } from '../dashboard/pages.ts';
+import { CATEGORIES, isMoved, UNCATEGORISED, type Source } from '../categories.ts';
+import { html, longDay, money, shortDay, type Html } from '../dashboard/html.ts';
+import { doneMessage, header, loginOf, nameOf, page, swatch, syncTime, type Mode } from '../dashboard/pages.ts';
 import { COMPANIES, displayName, type Company, type Login } from '../logins.ts';
-import type { Entry } from '../report.ts';
+import type { Report, Saved, Shop } from '../report.ts';
 import { MAX_FAILURES, type Run } from '../runs.ts';
 import { MIN_PASSWORD } from './auth.ts';
 import type { Backup } from './backups.ts';
@@ -13,20 +13,38 @@ const alert = (text: string | undefined) => text && html`<p class="alert" role="
 const secret = (name: string, label: string, autocomplete: string) =>
   html`<label>${label}<input type="password" name="${name}" required maxlength="200" autocomplete="${autocomplete}" data-1p-ignore></label>`;
 
-export function setupPage(problem?: string): string {
-  return page('Set up', html`<section class="narrow"><h1>Welcome</h1>
-<p>Choose a password for this dashboard. It keeps other people who use this computer out of your spending.</p>${alert(problem)}
+/** Where the page runs, which decides what someone must type to see a code. */
+export type Place = 'computer' | 'phone';
+const RESET: Record<Place, Html> = {
+  computer: html`<li>With Docker, run <code>docker compose exec app node src/app.ts --reset-password</code></li><li>Without it, run <code>npm run reset-password</code></li>`,
+  phone: html`<li>On the Pi, run <code>npm run phone -- --reset-password</code></li>`,
+};
+const CODE: Record<Place, Html> = {
+  computer: html`<li>With Docker, run <code>docker compose logs</code></li><li>Without it, look in the window where you ran <code>npm start</code></li>`,
+  phone: html`<li>On the Pi, run <code>journalctl -u budget-phone -n 20</code></li>`,
+};
+
+const STEPS = ['Choose a password', 'Add your first login', 'Fetch your transactions'];
+/** Shown until the first login has synced, so people know what is left. */
+const steps = (now: 1 | 2 | 3) => html`<ol class="steps">${STEPS.map((step, i) =>
+  html`<li${i + 1 === now && html` aria-current="step"`}${i + 1 < now && html` class="past"`}>${step}${i + 1 < now && html`<span class="unseen"> (done)</span>`}</li>`)}</ol>`;
+
+export function setupPage(problem?: string, place: Place = 'computer'): string {
+  return page('Set up', html`<section class="narrow"><h1>Welcome</h1>${place === 'computer' && steps(1)}
+<p>Choose a password for this dashboard. It keeps other people ${place === 'computer' ? 'who use this computer' : 'on your Wi-Fi'} out of your spending.</p>${alert(problem)}
 <form method="post" action="/setup" class="stack-form">
-<label>Setup code<input name="code" required autocomplete="off" spellcheck="false" maxlength="20" autofocus><small>8 letters and numbers, shown where you started the app.</small></label>
+<label>Setup code<input name="code" required autocomplete="off" spellcheck="false" maxlength="20" autofocus placeholder="ABCD-2345"></label>
+<div class="help"><p>To see the code, in the app’s folder:</p><ul class="plain-list">${CODE[place]}</ul></div>
 <label>New password<input type="password" name="password" required minlength="${MIN_PASSWORD}" maxlength="200" autocomplete="new-password"><small>At least ${MIN_PASSWORD} characters. Don’t reuse a bank password.</small></label>
 <label>The same password again<input type="password" name="again" required maxlength="200" autocomplete="new-password"></label>
 <button>Continue</button></form></section>`);
 }
 
-export function signInPage(problem?: string): string {
+export function signInPage(problem?: string, place: Place = 'computer'): string {
   return page('Sign in', html`<section class="narrow"><h1>Budget</h1>${alert(problem)}
 <form method="post" action="/signin" class="stack-form"><label>Password<input type="password" name="password" required maxlength="200" autocomplete="current-password" autofocus></label>
-<button>Sign in</button></form><p class="hint">Forgot it? The guide explains how to choose a new one. Your data is kept.</p></section>`);
+<button>Sign in</button></form><details><summary>Forgot it?</summary><div class="help"><p>You can choose a new one, and your data is kept. In the app’s folder:</p><ul class="plain-list">${RESET[place]}</ul>
+<p>Then open this page again. It asks for a new setup code. To see that:</p><ul class="plain-list">${CODE[place]}</ul></div></details></section>`);
 }
 
 export interface LoginState {
@@ -42,9 +60,10 @@ export interface LoginState {
 
 export function loginsPage(states: readonly LoginState[], message?: string): string {
   const waiting = states.some(state => state.waiting);
+  const first = states.length > 0 && states.every(state => state.lastOk === null);
   return page('Logins', html`<div class="heading"><h1 class="page">Logins</h1><a class="button" href="/logins/new">Add a login</a></div>${
     message && html`<p class="message" role="status">${message}</p>`}
-${states.length === 0 && html`<p class="empty">No logins yet.</p>`}${states.map(loginCard)}
+${first && steps(3)}${states.length === 0 && html`<p class="empty">No logins yet.</p>`}${states.map(loginCard)}
 <p class="hint">Each login syncs once a day, between about 6:30 and 8:30 in the morning Israel time, or as soon as this computer is on after that.</p>`,
   header('logins', 'app', waiting ? 'Syncing…' : ''), waiting);
 }
@@ -63,7 +82,7 @@ function loginCard(state: LoginState): Html {
           : latest === null && html`<p>Not synced yet.</p>`;
   const act = (action: string, label: string, extra: Html | false = false) =>
     html`<form method="post" action="/logins/${login.id}/${action}">${extra}<button class="quiet-button">${label}</button></form>`;
-  return html`<section class="login"><h2><i class="swatch c${login.colour}"></i><bdi>${displayName(login)}</bdi></h2>
+  return html`<section class="login" id="login-${login.id}"><h2><i class="swatch c${login.colour}"></i><bdi>${displayName(login)}</bdi></h2>
 <p class="note">${COMPANIES[login.company] ?? login.company} · ${lastOk ? `Last synced ${syncTime(lastOk)}` : 'Never synced'} · ${transactions.toLocaleString('en-US')} transactions</p>${text}
 ${!waiting && html`<div class="actions">${ready && !login.paused && (stopped
     ? act('sync', 'Try once more', checkedFirst(login))
@@ -73,8 +92,8 @@ ${!waiting && html`<div class="actions">${ready && !login.paused && (stopped
 
 const PROMISE = html`<p class="hint">The username and password are encrypted and kept on this computer. They are sent only to the company itself, and never shown again.</p>`;
 
-export function newLoginPage(typed: { company?: string; name?: string } = {}, problem?: string): string {
-  return page('Add a login', html`<section class="narrow"><h1>Add a login</h1>${alert(problem)}
+export function newLoginPage(typed: { company?: string; name?: string } = {}, problem?: string, first = false): string {
+  return page('Add a login', html`<section class="narrow"><h1>Add ${first ? 'your first login' : 'a login'}</h1>${first && steps(2)}${alert(problem)}
 <form method="post" action="/logins" class="stack-form"><fieldset><legend>Company</legend>${(Object.entries(COMPANIES) as [Company, string][]).map(([id, label]) =>
     html`<label class="check"><input type="radio" name="company" value="${id}" required${typed.company === id && html` checked`}> ${label}</label>`)}</fieldset>
 <label>Name<input name="name" required maxlength="40" value="${typed.name ?? ''}" autocomplete="off" placeholder="Dana’s Max"><small>Anything that helps you tell it apart.</small></label>
@@ -109,22 +128,57 @@ const WHY: Record<Source, string> = {
   name: 'Guessed from the name.', none: 'Nothing here says what it is.',
 };
 
-/** `used` are the categories already in the list, which may include ones people added. */
-export function categoryPage(entry: Entry, used: readonly string[], same: number, back: string): string {
+/** Where a choice is sent, and what goes with it. */
+interface Choice { id: number; hidden: Record<string, string>; scope: Html }
+
+/** One tap on a category saves it. A new name has its own form, so that Enter there can't pick a category. */
+function choices({ id, hidden, scope }: Choice, used: readonly string[], chosen: string | null): Html {
   const names = [...new Set([...CATEGORIES, ...used])].filter(name => name !== UNCATEGORISED).sort();
+  const extra = Object.entries(hidden).map(([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`);
+  const group = (items: readonly string[]) => html`<div class="choices">${items.map(name =>
+    html`<button name="category" value="${name}"${name === chosen && html` class="chosen" aria-pressed="true"`}><bdi>${name}</bdi></button>`)}</div>`;
+  return html`<form method="post" action="/transactions/${id}" class="choose">${extra}${scope}
+<h2>Spending</h2>${group(names.filter(name => !isMoved(name)))}<h2>Moved, not spent</h2>${group(names.filter(isMoved))}${
+    chosen !== null && html`<p><button class="quiet-button" name="category" value="">Undo my choice</button></p>`}</form>
+<details><summary>Add a new category</summary><form method="post" action="/transactions/${id}" class="stack-form">${extra}
+<label>Name<input name="new" required maxlength="40" autocomplete="off"></label>${scope}<button>Save</button></form></details>`;
+}
+
+/** `used` are the categories already in the list, which may include ones people added. */
+export function categoryPage(report: Report, entry: Saved, used: readonly string[], same: number, back: string, mode: Mode): string {
   const chosen = entry.categorySource === 'chosen' || entry.categorySource === 'shop';
   const only = entry.categorySource === 'chosen' && same > 1;
-  return page('Change category', html`<section class="narrow"><h1><bdi>${entry.description}</bdi></h1>
-<p class="note">${longDay(entry.day)} · ${money(Math.abs(entry.amount))}${entry.amount > 0 && ' refund'}</p>
-<p>Now <b><bdi>${entry.category}</bdi></b>. ${WHY[entry.categorySource]}</p>
-<form method="post" action="/transactions/${entry.id}" class="stack-form"><input type="hidden" name="back" value="${back}">
-<label>Category<select name="category"><option value="">Automatic</option>${names.map(name =>
-    html`<option value="${name}"${chosen && name === entry.category && html` selected`}>${name}</option>`)}</select></label>
-<label>Or a new one<input name="new" maxlength="40" autocomplete="off"></label>
-<fieldset><legend>Use it for</legend>
+  const scope = html`<fieldset><legend>Use it for</legend>
 <label class="check"><input type="radio" name="scope" value="shop"${!only && html` checked`}> ${same > 1 ? `All ${same} with this name, and later ones` : 'This one, and later ones with this name'}</label>
-<label class="check"><input type="radio" name="scope" value="one"${only && html` checked`}> Only this one</label></fieldset>
-<button>Save</button></form><p><a href="/transactions?${back}">Cancel</a></p></section>`, header('transactions', 'app', ''));
+<label class="check"><input type="radio" name="scope" value="one"${only && html` checked`}> Only this one</label></fieldset>`;
+  return page('Change category', html`<section class="narrow"><h1><bdi>${entry.description}</bdi></h1>
+<p class="note">${longDay(entry.day)} · ${money(Math.abs(entry.amount))}${entry.amount > 0 && ' refund'} · ${swatch(loginOf(report, entry.accountId))}${nameOf(report, entry.accountId)}${
+    entry.company !== 'leumi' && ` · Bill ${shortDay(entry.billDay)}`}</p>${entry.memo && html`<p class="note"><bdi>${entry.memo}</bdi></p>`}
+<p>Now <b><bdi>${entry.category}</bdi></b>. ${WHY[entry.categorySource]} Choose another:</p>
+${choices({ id: entry.id, hidden: { back }, scope }, used, chosen ? entry.category : null)}
+<p><a href="/transactions?${back}#t${entry.id}">Back to transactions</a></p></section>`, header('transactions', mode, ''));
+}
+
+const shops = (count: number) => `${count} ${count === 1 ? 'shop' : 'shops'}`;
+
+/** One shop at a time, the most money first. `skipped` holds one transaction from each shop put off. */
+export function sortPage(report: Report, left: readonly Shop[], putOff: number, used: readonly string[], skipped: readonly string[], done: Saved | undefined, mode: Mode): string {
+  const message = done && done.category !== UNCATEGORISED && doneMessage(done, '');
+  const [shop] = left;
+  if (!shop) return page('Sort spending', html`${message}<section class="narrow"><h1>${putOff > 0 ? 'That’s the last one' : 'Everything has a category'}</h1>
+${putOff > 0 && html`<p>You skipped ${shops(putOff)}. <a href="/sort">Go through ${putOff === 1 ? 'it' : 'them'} again</a></p>`}<p><a class="button" href="/">See the overview</a></p></section>`, header('transactions', mode, ''));
+  const [first] = shop.entries as [Saved, ...Saved[]];
+  const skip = skipped.join('-');
+  const paid = shop.entries.reduce((total, entry) => total + entry.workPaid, 0);
+  const memos = [...new Set(shop.entries.map(entry => entry.memo).filter(Boolean))].slice(0, 2);
+  return page('Sort spending', html`${message}<section class="narrow"><p class="note">${shops(left.length)} left, the most money first</p>
+<h1><bdi>${shop.description}</bdi></h1>
+<p><b>${money(shop.spent)}</b> in ${shop.entries.length} ${shop.entries.length === 1 ? 'purchase' : 'purchases'}${paid > 0 && `, and work paid ${money(paid)}`}</p>
+<ul class="lines">${shop.entries.slice(0, 3).map(entry => html`<li>${swatch(loginOf(report, entry.accountId))}<span class="what">${longDay(entry.day)}<small>${nameOf(report, entry.accountId)}</small></span><b>${money(-entry.amount)}</b></li>`)}</ul>
+${memos.map(memo => html`<p class="note"><bdi>${memo}</bdi></p>`)}
+<p class="actions"><a class="quiet-button" href="/sort?skip=${[...skipped, first.id].join('-')}">Skip for now</a><a href="/transactions?${new URLSearchParams({ q: shop.description.slice(0, 100) }).toString()}">${
+    shop.entries.length > 1 ? 'They aren’t all the same' : 'Find it in the list'}</a></p>
+${choices({ id: first.id, hidden: { from: 'sort', skip, scope: 'shop' }, scope: html`` }, used, null)}</section>`, header('transactions', mode, ''));
 }
 
 const size = (bytes: number) => bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;

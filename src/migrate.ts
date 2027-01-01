@@ -13,7 +13,7 @@ const lacksLogins = (db: DatabaseSync) => has(db, 'accounts', 'bank');
 const lacksCurrency = (db: DatabaseSync) => has(db, 'balances', 'amount') && !has(db, 'balances', 'currency');
 /** Databases from before transactions had categories. */
 const lacksCategories = (db: DatabaseSync) => has(db, 'transactions', 'id') && !has(db, 'transactions', 'bank_category');
-const isOld = (db: DatabaseSync) => lacksLogins(db) || lacksCurrency(db) || lacksCategories(db);
+export const isOld = (db: DatabaseSync) => lacksLogins(db) || lacksCurrency(db) || lacksCategories(db);
 const count = (db: DatabaseSync, table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n);
 
 function addFixedLogins(db: DatabaseSync): void {

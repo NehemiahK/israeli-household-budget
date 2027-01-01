@@ -25,8 +25,8 @@ To open the Pi's dashboard on a computer, connect with
 Pages are built by Node with no framework. The look is set by the tokens at the top of
 `src/dashboard/style.css`, and what counts as spending is decided in `src/report.ts`.
 
-It shows categories, but only the full app (`npm start`) can change them.
-To see it on phones at home, follow [the phone guide](phone.md).
+It shows categories, but can't change them: the full app (`npm start`) and the phone page can.
+To open it on phones at home, follow [the phone guide](phone.md).
 
 ## Logins
 

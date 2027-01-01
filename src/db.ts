@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LOGIN_COLUMNS } from './logins.ts';
 import { PATHS } from './paths.ts';
-import { accountsTable, migrate, readAsCurrent, SHOP_COLUMNS, syncRunsTable } from './migrate.ts';
+import { accountsTable, isOld, migrate, readAsCurrent, SHOP_COLUMNS, syncRunsTable } from './migrate.ts';
 
 /** The parts of a scraped transaction the app stores. */
 export interface Txn {
@@ -102,6 +102,16 @@ export function readDb(path = PATHS.db): DatabaseSync {
     readAsCurrent(db);
   });
 }
+
+/** Opens an existing database to change categories. It never updates an old one, which is for the sync to do. */
+export function editDb(path = PATHS.db): DatabaseSync {
+  const db = new DatabaseSync(path);
+  return orClose(db, () => {
+    db.exec('PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000;');
+    if (isOld(db)) throw new OldDatabase('Categories can be changed after the next sync has updated the database.');
+  });
+}
+export class OldDatabase extends Error {}
 
 export function transaction<T>(db: DatabaseSync, work: () => T): T {
   db.exec('BEGIN IMMEDIATE');
