@@ -34,15 +34,23 @@ type Tab = 'overview' | 'transactions' | 'logins' | 'settings';
 export function page(title: string, body: Html, header: Html | false = false, refresh = false): string {
   return html`<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>${title} · Budget</title>
-<meta name="viewport" content="width=device-width"><meta name="color-scheme" content="light dark">${refresh && html`<meta http-equiv="refresh" content="4">`}
-<link rel="icon" href="/icon.svg"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
+<meta name="viewport" content="width=device-width, viewport-fit=cover"><meta name="color-scheme" content="light dark">${refresh && html`<meta http-equiv="refresh" content="4">`}
+<link rel="icon" href="/icon.svg"><link rel="apple-touch-icon" href="/icon.png"><link rel="stylesheet" href="/style.css"><script src="/app.js" defer></script></head>
 <body><a class="skip" href="#main">Skip to content</a>
 ${header}<main id="main">${body}</main></body></html>`.text;
 }
 
+/** Shown above the words in the menu on phones. */
+const ICONS: Record<Tab, Html> = {
+  overview: html`<path d="M5 20v-8M12 20V4M19 20v-5"/>`,
+  transactions: html`<path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01"/>`,
+  logins: html`<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>`,
+  settings: html`<path d="M4 8h9M19 8h1M4 16h1M11 16h9"/><circle cx="16" cy="8" r="3"/><circle cx="8" cy="16" r="3"/>`,
+};
+
 export function header(current: Tab, mode: Mode, status: string): Html {
   const nav = (id: Tab, path: string, label: string) =>
-    html`<a href="${path}"${current === id && html` aria-current="page"`}>${label}</a>`;
+    html`<a href="${path}"${current === id && html` aria-current="page"`}><svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[id]}</svg>${label}</a>`;
   return html`<header class="top"><strong>Budget</strong><nav>${nav('overview', '/', 'Overview')}${nav('transactions', '/transactions', 'Transactions')}${
     mode === 'app' && [nav('logins', '/logins', 'Logins'), nav('settings', '/settings', 'Settings')]}</nav>
 <span class="synced">${status}</span>${(mode === 'app' || mode === 'phone') && html`<form method="post" action="/signout"><button class="plain">Sign out</button></form>`}</header>`;
@@ -90,16 +98,19 @@ export function overview(report: Report, query: URLSearchParams, mode: Mode = 'r
     figure('Left over', money(month.income - month.spent - month.moved, 0), `${running ? 'So far, after' : 'After'} spending and moves`),
     figure('Leumi balance', report.bank ? money(report.bank.amount, 0) : '–', report.bank ? `On ${shortDay(report.bank.day)}` : 'Not synced yet')]}
   ${nextBills(report)}</div></section>
-<section><h2>Spending by month</h2>${chart(report, all, month, by)}</section>
+${folded('Spending by month', chart(report, all, month, by))}
 <div class="pair"><section><h2>Where it went</h2>${categoriesList(report, all, month, by, mode)}</section>
-<div class="column-stack"><section><h2>By account</h2>${accountsList(report, month, by)}</section>
-<section><h2>Largest in ${monthName(month.month)}</h2>${largest(report, month, basis, mode)}</section></div></div>
-<section><h2>Card bills coming</h2>${upcomingTable(report)}</section>
-${report.differing.length > 0 && html`<section><h2>Bills that don’t add up</h2>
-<p class="hint">Leumi paid a different amount from the purchases saved here. The difference is counted in spending, so the totals still match your bank.</p>
-<details><summary>Show ${report.differing.length === 1 ? 'the bill' : `${report.differing.length} bills`}</summary>${differingTable(report)}</details></section>`}`;
+<div class="column-stack">${folded('By account', accountsList(report, month, by))}
+${folded(`Largest in ${monthName(month.month)}`, largest(report, month, basis, mode))}</div></div>
+${folded('Card bills coming', upcomingTable(report), money(-sum(report.upcoming.map(bill => bill.total)), 0))}
+${report.differing.length > 0 && folded('Bills that don’t add up', html`<p class="hint">Leumi paid a different amount from the purchases saved here. The difference is counted in spending, so the totals still match your bank.</p>
+<details><summary>Show ${report.differing.length === 1 ? 'the bill' : `${report.differing.length} bills`}</summary>${differingTable(report)}</details>`)}`;
   return layout(longMonth(month.month), 'overview', report, body, mode);
 }
+
+/** A section that phones show as its title until it is tapped. Wider screens always show it all. */
+const folded = (title: string, body: Html, amount = '') =>
+  html`<section class="folds"><h2>${title}</h2><details class="fold"><summary><h2>${title}</h2>${amount && html`<b>${amount}</b>`}</summary>${body}</details></section>`;
 
 const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
 const figure = (label: string, value: string, note: string) =>
@@ -229,7 +240,7 @@ function categoriesList(report: Report, all: Month[], month: Month, by: string |
 ${unsorted > 0 && html`<p class="hint"><a class="quiet-button" href="/sort">Sort ${unsorted} ${unsorted === 1 ? 'shop' : 'shops'} with no category</a></p>`}
 ${moved.length > 0 && html`<h3 id="moved">Moved, not spent</h3>${bars(moved.map(([category, amount]) => html`<li>${name(category, amount)}</a></li>`))}
 <p class="hint">Savings, loan repayments and transfers between accounts. If one of them was really spending, change its category.</p>`}
-<details><summary>Compare months</summary><div class="scroll"><table><thead><tr><th>Category</th>${newest.map(item =>
+<details><summary>Compare months</summary><div class="scroll"><table class="compare"><thead><tr><th>Category</th>${newest.map(item =>
     html`<th class="n">${shortMonth(item.month)}</th>`)}</tr></thead><tbody>${ranked(totals).map(([name]) => html`<tr><th><bdi>${name}</bdi></th>${newest.map(item => {
     const spent = item.byCategory.get(name) ?? 0;
     return html`<td class="n">${spent === 0 ? '–' : html`<a href="${to(item, name)}">${money(spent, 0)}</a>`}</td>`;
@@ -274,8 +285,8 @@ export const nameOf = (report: Report, id: number) => accountName(report, accoun
 function upcomingTable(report: Report): Html {
   if (report.upcoming.length === 0) return html`<p class="empty">No card bills are waiting to be paid.</p>`;
   const days = [...Map.groupBy(report.upcoming, bill => bill.day)];
-  const table = (groups: typeof days) => html`<div class="scroll"><table><thead><tr><th>Card</th><th class="n">Purchases</th><th class="n">Amount</th></tr></thead>${groups.map(([day, bills]) =>
-    html`<tbody><tr class="day"><th colspan="2" scope="rowgroup">Due ${shortDay(day)}</th><td class="n"><b>${money(-sum(bills.map(bill => bill.total)))}</b></td></tr>${bills.map(bill =>
+  const table = (groups: typeof days) => html`<div class="scroll"><table class="due"><thead><tr><th>Card</th><th class="n">Purchases</th><th class="n">Amount</th></tr></thead>${groups.map(([day, bills]) =>
+    html`<tbody><tr class="day"><th scope="rowgroup">Due ${shortDay(day)}</th><td></td><td class="n"><b>${money(-sum(bills.map(bill => bill.total)))}</b></td></tr>${bills.map(bill =>
       html`<tr><td>${swatch(loginOf(report, bill.accountId))}${nameOf(report, bill.accountId)}${bill.companySays !== undefined &&
         html`<small>${displayName(loginOf(report, bill.accountId))} says ${money(-bill.companySays)}</small>`}</td><td class="n">${bill.transactions}</td><td class="n">${money(-bill.total)}</td></tr>`)}</tbody>`)}</table></div>`;
   const later = days.slice(1);

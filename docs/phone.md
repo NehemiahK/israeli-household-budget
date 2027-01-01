@@ -29,7 +29,8 @@ Pi's own name and address, and can't be used for any other website.
 3. **Open the address** the Pi showed, such as `https://raspberrypi.local:8443`. If the name doesn't work, use
    the Pi's number instead, such as `https://192.168.1.20:8443`. The first phone enters the setup code and
    chooses the password.
-4. **Add it to the home screen** from the browser's share or menu button.
+4. **Add it to the home screen** from the browser's share or menu button. If you added it before it had its own
+   icon, remove the old one and add it again.
 
 If the page is open but asks again for the password, that's normal after a week without use.
 

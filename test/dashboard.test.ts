@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { html, money } from '../src/dashboard/html.ts';
 import { axis, chartTop, defaultMonth, matches, overview, transactions } from '../src/dashboard/pages.ts';
-import { dashboard } from '../src/dashboard/server.ts';
+import { dashboard, FILES } from '../src/dashboard/server.ts';
 import { openDb, saveAccounts } from '../src/db.ts';
 import { demoDb } from '../src/demo.ts';
 import { addLogin } from '../src/logins.ts';
@@ -187,4 +187,16 @@ test('a dashboard that only shows offers no way to change, and its largest purch
   assert.doesNotMatch(body, /href="\/(sort|transactions\/\d)/);
   const [, to] = /<ul class="lines"><li><a href="([^"]+)"/.exec(body)!;
   assert.match((await get(to!.replaceAll('&amp;', '&'))).body, /<b>1<\/b> transaction /);
+});
+
+test('phones get a menu with pictures, a home-screen icon and short sections', async () => {
+  const { body } = await get('/');
+  assert.match(body, /<link rel="apple-touch-icon" href="\/icon\.png">/);
+  const icon = FILES.get('/icon.png')!;
+  assert.deepEqual([icon.type, icon.body.readUInt32BE(16), icon.body.readUInt32BE(20)], ['image/png', 180, 180]);
+  assert.match(body, /<nav><a href="\/" aria-current="page"><svg [^>]*aria-hidden="true">.*?<\/svg>Overview<\/a>/);
+  const folded = [...body.matchAll(/<details class="fold"><summary><h2>(.*?)<\/h2>/g)].map(match => match[1]);
+  assert.deepEqual(folded.slice(0, 2), ['Spending by month', 'By account']);
+  assert.ok(folded.includes('Card bills coming'));
+  assert.ok(!folded.includes('Where it went'), 'what matters most needs no tap');
 });

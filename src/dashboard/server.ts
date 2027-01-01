@@ -10,6 +10,8 @@ export const FILES = new Map([
   ['/style.css', file('style.css', 'text/css')],
   ['/app.js', file('app.js', 'text/javascript')],
   ['/icon.svg', file('icon.svg', 'image/svg+xml')],
+  // Phones want a square picture for the home screen, and round its corners themselves.
+  ['/icon.png', file('icon.png', 'image/png')],
 ]);
 
 export const HEADERS = {
