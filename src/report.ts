@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { LEDGER, matchBills, type Bill } from './bills.ts';
-import { categoriser, isMoved, shopKey, UNCATEGORISED, type Source } from './categories.ts';
+import { categoriser, groupKey, isMoved, payeeOf, UNCATEGORISED, type Source } from './categories.ts';
 import { israelDay } from './db.ts';
 import { listLogins, type Company, type Login } from './logins.ts';
 
@@ -89,7 +89,7 @@ export function loadReport(db: DatabaseSync, now = new Date()): Report {
           : row.amount > 0 && !missing.has(id) ? 'income' : 'spending';
     const workPaid = row.memo.includes(WORK_NOTE) ? Math.max(0, row.amount - original) : 0;
     const { category, source } = kind === 'spending'
-      ? categorise({ description: row.description, bankCategory, chosenCategory }) : { category: '', source: 'none' as const };
+      ? categorise({ description: row.description, memo: row.memo, bankCategory, chosenCategory }) : { category: '', source: 'none' as const };
     return { ...row, kind: isMoved(category) ? 'moved' : kind, workPaid, itemised: !missing.has(id), category, categorySource: source };
   });
 
@@ -193,9 +193,9 @@ export interface Shop { description: string; entries: Saved[]; spent: number }
 /** Shops with no category, the most money first. Notes of ₪0, such as club points, are left out. */
 export function unsortedShops(report: Report): Shop[] {
   const weight = (entries: readonly Saved[]) => entries.reduce((sum, entry) => sum + Math.abs(entry.amount) + entry.workPaid, 0);
-  const shops = Map.groupBy(categorisable(report).filter(entry => entry.category === UNCATEGORISED), entry => shopKey(entry.description));
+  const shops = Map.groupBy(categorisable(report).filter(entry => entry.category === UNCATEGORISED), groupKey);
   return [...shops.values()].filter(entries => weight(entries) > 0).sort((a, b) => weight(b) - weight(a))
-    .map(entries => ({ description: entries[0]!.description, entries, spent: -entries.reduce((sum, entry) => sum + entry.amount, 0) }));
+    .map(entries => ({ description: payeeOf(entries[0]!.memo)?.name ?? entries[0]!.description, entries, spent: -entries.reduce((sum, entry) => sum + entry.amount, 0) }));
 }
 
 /** What a month usually comes to: the middle one of up to six whole months before it. Null with fewer than three. */

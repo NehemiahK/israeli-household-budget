@@ -1,4 +1,4 @@
-import { UNCATEGORISED } from '../categories.ts';
+import { payeeOf, UNCATEGORISED } from '../categories.ts';
 import { displayName, type Login } from '../logins.ts';
 import {
   instalmentOf, isLaterPayment, addMonths, monthOf, months, unsortedShops, usualSpent, type Account, type Basis, type Entry, type Kind, type Month, type Report,
@@ -353,8 +353,9 @@ ${pages > 1 && html`<nav class="pages" aria-label="Pages">${page > 1 && html`<a 
 
 /** Says what a choice did, with a way to change it. */
 export function doneMessage(entry: Entry, back: string): Html {
-  return html`<p class="message" role="status"><bdi>${entry.description}</bdi> is now <b><bdi>${entry.category}</bdi></b>${
-    entry.categorySource === 'shop' && ', here and wherever the name is the same'}. <a href="${link(`/transactions/${entry.id}`, { back })}">Change it</a></p>`;
+  const payee = payeeOf(entry.memo);
+  return html`<p class="message" role="status"><bdi>${payee?.name ?? entry.description}</bdi> is now <b><bdi>${entry.category}</bdi></b>${
+    entry.categorySource === 'shop' && ', here and wherever the name is the same'}${entry.categorySource === 'payee' && ', here and in every transfer to this name'}. <a href="${link(`/transactions/${entry.id}`, { back })}">Change it</a></p>`;
 }
 
 /** `back` is the list to return to after changing a category; null where nothing can be changed. */

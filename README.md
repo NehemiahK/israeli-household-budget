@@ -67,6 +67,9 @@ Use your choice for everything with that name or only that purchase, or add a ca
 **Loans**, **Savings** and **Transfers** count as money moved, not spent, and are shown apart. If one of those payments
 was really spending, give it another category. Bit and PayBox payments count as spending.
 
+For a transfer, Bit or PayBox payment that says who it went to, your choice can cover everything you send that person,
+now and later. So a monthly transfer to a babysitter can count as **Children & education** by itself.
+
 ## Everyday tasks
 
 | To | With Docker | Without |

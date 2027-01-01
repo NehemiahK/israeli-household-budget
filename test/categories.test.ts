@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { categoriser, chooseCategory } from '../src/categories.ts';
+import { categoriser, chooseCategory, payeeOf } from '../src/categories.ts';
 import { openDb, saveAccounts, type Txn } from '../src/db.ts';
 import { demoDb } from '../src/demo.ts';
 import { addLogin, type Company } from '../src/logins.ts';
@@ -27,7 +27,7 @@ test('names and card company categories land in one list', () => {
   const db = openDb(':memory:');
   const categorise = categoriser(db, []);
   const of = (description: string, bankCategory: string | null = null) =>
-    categorise({ description, bankCategory, chosenCategory: null }).category;
+    categorise({ description, memo: '', bankCategory, chosenCategory: null }).category;
   // Different companies' names for one thing become one category.
   for (const name of ['מסעדות', 'מסעדות, קפה וברים', 'מזון מהיר']) assert.equal(of('x', name), 'Eating out', name);
   for (const name of ['מזון ומשקאות', 'מזון וצריכה']) assert.equal(of('x', name), 'Groceries', name);
@@ -69,12 +69,44 @@ test('a choice beats the card company, which beats the same shop elsewhere, whic
   sync(db, cal, [txn(1, 'Blue Pizza', 'אופנה'), txn(2, 'Corner')]);
   sync(db, max, [txn(3, 'BLUE  pizza'), txn(4, 'Red Pizza')]);
   assert.deepEqual(categories(db), { 1: 'Clothing: bank', 2: 'Uncategorised: none', 3: 'Clothing: same shop', 4: 'Eating out: name' });
-  chooseCategory(db, { id: 3, description: 'BLUE  pizza' }, 'Cash', true);
-  chooseCategory(db, { id: 1, description: 'Blue Pizza' }, 'Travel', false);
+  chooseCategory(db, { id: 3, description: 'BLUE  pizza', memo: '' }, 'Cash', true);
+  chooseCategory(db, { id: 1, description: 'Blue Pizza', memo: '' }, 'Travel', false);
   assert.deepEqual([categories(db)[1], categories(db)[3]], ['Travel: chosen', 'Cash: shop']);
   // The next sync keeps both choices.
   sync(db, cal, [txn(1, 'Blue Pizza', 'אופנה')]);
   assert.deepEqual([categories(db)[1], categories(db)[3]], ['Travel: chosen', 'Cash: shop']);
+});
+
+test('a transfer says who it went to, and only a transfer does', () => {
+  assert.deepEqual(payeeOf('העברה אל: דנה  לדוגמה 10-123-000456789 חוג'), { key: 'to: 10-123-000456789', name: 'דנה לדוגמה' });
+  assert.deepEqual(payeeOf('העברה אל: דנה לדוגמה 10-123-000456789'), { key: 'to: 10-123-000456789', name: 'דנה לדוגמה' });
+  assert.deepEqual(payeeOf('העברה לנועם דוגמה'), { key: 'to: נועם דוגמה', name: 'נועם דוגמה' });
+  for (const memo of ['', 'מתקציב העבודה', 'העברה מאת: דנה לדוגמה 10-123-000456789 חוג', 'העברה אל: דנה לדוגמה', 'העברה ל']) assert.equal(payeeOf(memo), null, memo);
+});
+
+test('a choice for one payee leaves other transfers alone, and covers later ones', () => {
+  const db = openDb(':memory:');
+  const leumi = addLogin(db, { company: 'leumi', name: 'leumi' });
+  const to = (id: number, memo: string) => txn(id, 'העברה דיגיטל', undefined, { memo });
+  const [dana, other] = ['העברה אל: דנה לדוגמה 10-123-000456789', 'העברה אל: נועם דוגמה 10-123-000000001 מתנה'];
+  sync(db, leumi, [to(1, `${dana} ינואר`), to(2, other)]);
+  const choose = (id: number, memo: string, category: string | null) => chooseCategory(db, { id, description: 'העברה דיגיטל', memo }, category, true);
+  choose(1, dana, 'Children & education');
+  sync(db, leumi, [to(1, `${dana} ינואר`), to(2, other), to(3, `${dana} פברואר`)]);
+  const named = () => Object.values(categories(db));
+  assert.deepEqual(named(), ['Children & education: payee', 'Transfers: name', 'Children & education: payee']);
+  const [june] = months(loadReport(db, NOW), 'purchase').slice(-1);
+  assert.deepEqual([june!.spent, june!.moved], [2000, 1000]);
+  choose(3, dana, null);
+  assert.deepEqual(named(), ['Transfers: name', 'Transfers: name', 'Transfers: name']);
+  // A choice made for the shared name, before payees were told apart, still counts and can be undone.
+  db.exec("INSERT INTO shop_categories VALUES ('העברה דיגיטל', 'Home')");
+  choose(1, dana, 'Pets');
+  assert.deepEqual(named(), ['Pets: payee', 'Home: shop', 'Pets: payee']);
+  choose(1, dana, null);
+  assert.deepEqual(named(), ['Home: shop', 'Home: shop', 'Home: shop']);
+  choose(1, dana, null);
+  assert.deepEqual(named(), ['Transfers: name', 'Transfers: name', 'Transfers: name']);
 });
 
 test('only money spent or moved has a category, and categories add up to what was spent', () => {

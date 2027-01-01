@@ -369,3 +369,21 @@ test('shops with no category are sorted one at a time, the most money first', as
   await post('/transactions/1', { category: 'Pets', scope: 'shop', from: 'sort' });
   assert.equal(await shown('/sort'), 'Everything has a category');
 });
+
+test('a category can be chosen for everyone a transfer went to, by name', async t => {
+  const { get, post, begin, settled, paths } = await browser(t);
+  await begin();
+  await post('/logins', { company: 'cal', name: 'Cal', ...SECRET });
+  await settled();
+  const db = openDb(paths.db);
+  const add = db.prepare(`INSERT INTO transactions SELECT ?, account_id, 'f' || ?, 1, NULL, day, processed_day, -500, currency, -500, original_currency,
+    'BIT', ?, status, first_seen_run, last_seen_run, bank_category, category FROM transactions WHERE id = 1`);
+  for (const [id, memo] of [[50, 'העברה ל<b>דנה'], [51, 'העברה ל<b>דנה'], [52, 'העברה לנועם']] as const) add.run(id, id, memo);
+  db.close();
+  assert.match((await get('/transactions/50')).body, /All 2 transfers to <bdi>&lt;b&gt;דנה<\/bdi>, and later ones/);
+  assert.match((await get('/transactions/52')).body, /This one, and later transfers to <bdi>נועם/);
+  const saved = await post('/transactions/50', { category: 'Children & education', scope: 'shop' });
+  assert.match((await get(saved.to!.split('#')[0]!)).body, /<bdi>&lt;b&gt;דנה<\/bdi> is now <b><bdi>Children &amp; education<\/bdi><\/b>, here and in every transfer to this name/);
+  const count = async (category: string) => /<b>(\d+)<\/b> transaction/.exec((await get(`/transactions?${new URLSearchParams({ category })}`)).body)![1];
+  assert.deepEqual([await count('Children & education'), await count('Bit & PayBox')], ['2', '1']);
+});

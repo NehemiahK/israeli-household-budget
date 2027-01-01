@@ -51,13 +51,31 @@ const fromBank = (name: string | null) => name && !EMPTY.has(name) ? guess(name)
 /** One shop is often written with different capitals or spaces. */
 export const shopKey = (description: string) => description.trim().replace(/\s+/g, ' ').toLowerCase();
 
+export interface Payee { key: string; name: string }
 /**
- * Where a category came from: chosen for this transaction or for the shop, sent by the
+ * Who a transfer went to. The bank gives every transfer the same name and puts the person in the note:
+ * `העברה אל: <name> <account> <reason>` from Leumi, and `העברה ל<name>` for Bit and PayBox.
+ * An account number stays the same when a name is written differently, so it is what is remembered.
+ */
+export function payeeOf(memo: string): Payee | null {
+  const text = memo.trim().replace(/\s+/g, ' ');
+  const [, name, account] = /^העברה אל: (.+?) (\d+-\d+-\d+)(?= |$)/.exec(text) ?? [];
+  if (name && account) return { key: `to: ${account}`, name };
+  const person = /^העברה ל(.+)$/.exec(text)?.[1]?.trim();
+  return person ? { key: `to: ${shopKey(person)}`, name: person } : null;
+}
+
+/** What a choice for "all of these" covers: everyone's transfers share a name, so those go by who was paid. */
+export const groupKey = ({ description, memo }: { description: string; memo: string }) =>
+  payeeOf(memo)?.key ?? shopKey(description);
+
+/**
+ * Where a category came from: chosen for this transaction, for who was paid or for the shop, sent by the
  * card company, sent for the same shop on another card, or guessed from the shop's name.
  */
-export type Source = 'chosen' | 'shop' | 'bank' | 'same shop' | 'name' | 'none';
+export type Source = 'chosen' | 'payee' | 'shop' | 'bank' | 'same shop' | 'name' | 'none';
 export interface Categorised { category: string; source: Source }
-export interface CategoryRow { description: string; bankCategory: string | null; chosenCategory: string | null }
+export interface CategoryRow { description: string; memo: string; bankCategory: string | null; chosenCategory: string | null }
 
 /** Returns what decides each row's category. A person's choice always beats a bank's or a guess. */
 export function categoriser(db: DatabaseSync, rows: readonly CategoryRow[]): (row: CategoryRow) => Categorised {
@@ -71,12 +89,13 @@ export function categoriser(db: DatabaseSync, rows: readonly CategoryRow[]): (ro
     counts.set(shopKey(description), seen.set(category, (seen.get(category) ?? 0) + 1));
   }
   const usual = new Map([...counts].map(([shop, seen]) => [shop, [...seen].sort((a, b) => b[1] - a[1])[0]![0]]));
-  return ({ description, bankCategory, chosenCategory }) => {
+  return ({ description, memo, bankCategory, chosenCategory }) => {
     const shop = shopKey(description);
+    const payee = payeeOf(memo);
     const bank: [string | null, Source] = [fromBank(bankCategory), 'bank'];
     const vague = bankCategory !== null && VAGUE.has(bankCategory);
     const options: [string | null | undefined, Source][] = [
-      [chosenCategory, 'chosen'], [shops.get(shop), 'shop'], ...(vague ? [] : [bank]),
+      [chosenCategory, 'chosen'], [payee && shops.get(payee.key), 'payee'], [shops.get(shop), 'shop'], ...(vague ? [] : [bank]),
       [usual.get(shop), 'same shop'], [guess(description), 'name'], bank,
     ];
     const [category, source] = options.find(([name]) => name) ?? [UNCATEGORISED, 'none'];
@@ -84,14 +103,19 @@ export function categoriser(db: DatabaseSync, rows: readonly CategoryRow[]): (ro
   };
 }
 
-/** Saves a choice for one transaction, or for everything from its shop. `null` goes back to automatic. */
+/** Saves a choice for one transaction, or for all from its shop or to its payee. `null` goes back to automatic. */
 export function chooseCategory(
-  db: DatabaseSync, { id, description }: { id: number; description: string }, category: string | null, wholeShop: boolean,
+  db: DatabaseSync, { id, description, memo }: { id: number; description: string; memo: string }, category: string | null, all: boolean,
 ): void {
-  // A choice for the shop must also show on the row it was made from.
-  db.prepare('UPDATE transactions SET category = ? WHERE id = ?').run(wholeShop ? null : category, id);
-  if (!wholeShop) return;
-  if (category === null) db.prepare('DELETE FROM shop_categories WHERE shop = ?').run(shopKey(description));
+  // A choice for all of them must also show on the row it was made from.
+  db.prepare('UPDATE transactions SET category = ? WHERE id = ?').run(all ? null : category, id);
+  if (!all) return;
+  const key = groupKey({ description, memo });
+  if (category === null) {
+    const forget = db.prepare('DELETE FROM shop_categories WHERE shop = ?');
+    // With no choice for the payee, the one being undone is for the name that all transfers share.
+    if (!forget.run(key).changes) forget.run(shopKey(description));
+  }
   else db.prepare(`INSERT INTO shop_categories (shop, category) VALUES (?, ?)
-    ON CONFLICT (shop) DO UPDATE SET category = excluded.category`).run(shopKey(description), category);
+    ON CONFLICT (shop) DO UPDATE SET category = excluded.category`).run(key, category);
 }

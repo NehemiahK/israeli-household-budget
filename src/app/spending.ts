@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import { CATEGORIES, chooseCategory, shopKey, UNCATEGORISED } from '../categories.ts';
+import { CATEGORIES, chooseCategory, groupKey, UNCATEGORISED } from '../categories.ts';
 import type { Mode } from '../dashboard/pages.ts';
 import { transaction } from '../db.ts';
 import { categorisable, loadReport, unsortedShops, type Report } from '../report.ts';
@@ -30,7 +30,7 @@ export function spendingPage(db: DatabaseSync, path: string, query: URLSearchPar
   const used = [...new Set(all.map(entry => entry.category))];
   if (id) {
     const entry = entryAt(report, Number(id));
-    const same = all.filter(item => shopKey(item.description) === shopKey(entry.description)).length;
+    const same = all.filter(item => groupKey(item) === groupKey(entry)).length;
     return categoryPage(report, entry, used, same, listAt(query.get('back')), mode);
   }
   const skipped = skippedIn(query.get('skip'));

@@ -1,4 +1,4 @@
-import { CATEGORIES, isMoved, UNCATEGORISED, type Source } from '../categories.ts';
+import { CATEGORIES, isMoved, payeeOf, UNCATEGORISED, type Source } from '../categories.ts';
 import { html, longDay, money, shortDay, type Html } from '../dashboard/html.ts';
 import { doneMessage, header, loginOf, nameOf, page, swatch, syncTime, type Mode } from '../dashboard/pages.ts';
 import { COMPANIES, displayName, type Company, type Login } from '../logins.ts';
@@ -124,6 +124,7 @@ export function removeLoginPage(login: Login, transactions: number): string {
 
 const WHY: Record<Source, string> = {
   chosen: 'You chose this for this transaction.', shop: 'You chose this for everything with this name.',
+  payee: 'You chose this for every transfer to this name.',
   bank: 'Based on the card company’s own category.', 'same shop': 'The same name has this category on another purchase.',
   name: 'Guessed from the name.', none: 'Nothing here says what it is.',
 };
@@ -146,12 +147,16 @@ function choices({ id, hidden, scope }: Choice, used: readonly string[], chosen:
 
 /** `used` are the categories already in the list, which may include ones people added. */
 export function categoryPage(report: Report, entry: Saved, used: readonly string[], same: number, back: string, mode: Mode): string {
-  const chosen = entry.categorySource === 'chosen' || entry.categorySource === 'shop';
+  const payee = payeeOf(entry.memo);
+  const chosen = ['chosen', 'payee', 'shop'].includes(entry.categorySource);
+  const all = payee
+    ? html`${same > 1 ? `All ${same} transfers` : 'This one, and later transfers'} to <bdi>${payee.name}</bdi>${same > 1 && ', and later ones'}`
+    : same > 1 ? `All ${same} with this name, and later ones` : 'This one, and later ones with this name';
   const only = entry.categorySource === 'chosen' && same > 1;
   const scope = html`<fieldset><legend>Use it for</legend>
-<label class="check"><input type="radio" name="scope" value="shop"${!only && html` checked`}> ${same > 1 ? `All ${same} with this name, and later ones` : 'This one, and later ones with this name'}</label>
+<label class="check"><input type="radio" name="scope" value="shop"${!only && html` checked`}> <span>${all}</span></label>
 <label class="check"><input type="radio" name="scope" value="one"${only && html` checked`}> Only this one</label></fieldset>`;
-  return page('Change category', html`<section class="narrow"><h1><bdi>${entry.description}</bdi></h1>
+  return page('Change category', html`<section class="narrow"><h1><bdi>${payee?.name ?? entry.description}</bdi></h1>
 <p class="note">${longDay(entry.day)} · ${money(Math.abs(entry.amount))}${entry.amount > 0 && ' refund'} · ${swatch(loginOf(report, entry.accountId))}${nameOf(report, entry.accountId)}${
     entry.company !== 'leumi' && ` · Bill ${shortDay(entry.billDay)}`}</p>${entry.memo && html`<p class="note"><bdi>${entry.memo}</bdi></p>`}
 <p>Now <b><bdi>${entry.category}</bdi></b>. ${WHY[entry.categorySource]} Choose another:</p>
