@@ -9,7 +9,7 @@ import { dashboard, FILES } from '../src/dashboard/server.ts';
 import { openDb, saveAccounts } from '../src/db.ts';
 import { demoDb } from '../src/demo.ts';
 import { addLogin } from '../src/logins.ts';
-import { loadReport } from '../src/report.ts';
+import { loadReport, months } from '../src/report.ts';
 
 const NOW = new Date('2026-06-20T09:00:00Z');
 
@@ -54,6 +54,14 @@ test('one extreme month does not flatten the others, and shows its real amount',
   const { body } = await get('/', { open });
   assert.equal(body.match(/class="cut"/g)?.length, 1);
   assert.match(body, /class="cut">₪90\d,\d{3}</);
+});
+
+test('a bill that does not add up is shown only in the month its difference counts in', () => {
+  const report = loadReport(demoDb(NOW), NOW);
+  assert.deepEqual(report.differing.map(bill => bill.day), ['2026-02-02']);
+  const shownIn = (by: string) => months(report, 'purchase').map(({ month }) => month)
+    .filter(month => overview(report, new URLSearchParams({ month, by }), 'read', NOW).includes('Bills that don’t add up'));
+  assert.deepEqual([shownIn('purchase'), shownIn('bill')], [['2026-01'], ['2026-02']]);
 });
 
 test('both pages load, and a script in a shop name stays text', async () => {

@@ -84,6 +84,7 @@ export function overview(report: Report, query: URLSearchParams, mode: Mode = 'r
     : html`<span class="step off" aria-hidden="true">${arrow}</span>`;
   const running = month.month === report.today.slice(0, 7);
   const partial = index === 0 && !report.from.endsWith('-01');
+  const differing = differingIn(report, month.month, basis);
 
   const body = html`${notices(report, now, mode, warnings)}
 <section class="hero"><div class="controls">
@@ -103,8 +104,8 @@ ${folded('Spending by month', chart(report, all, month, by))}
 <div class="column-stack">${folded('By account', accountsList(report, month, by))}
 ${folded(`Largest in ${monthName(month.month)}`, largest(report, month, basis, mode))}</div></div>
 ${folded('Card bills coming', upcomingTable(report), money(-sum(report.upcoming.map(bill => bill.total)), 0))}
-${report.differing.length > 0 && folded('Bills that don’t add up', html`<p class="hint">Leumi paid a different amount from the purchases saved here. The difference is counted in spending, so the totals still match your bank.</p>
-<details><summary>Show ${report.differing.length === 1 ? 'the bill' : `${report.differing.length} bills`}</summary>${differingTable(report)}</details>`)}`;
+${differing.length > 0 && folded('Bills that don’t add up', html`<p class="hint">Leumi paid a different amount from the purchases saved here. The difference is counted in this month’s spending, so the totals still match your bank.</p>
+<details><summary>Show ${differing.length === 1 ? 'the bill' : `${differing.length} bills`}</summary>${differingTable(report, differing)}</details>`)}`;
   return layout(longMonth(month.month), 'overview', report, body, mode);
 }
 
@@ -293,8 +294,13 @@ function upcomingTable(report: Report): Html {
   return html`${table(days.slice(0, 1))}${later.length > 0 && html`<details><summary>Later bills, ${money(-sum(later.flatMap(([, bills]) => bills).map(bill => bill.total)), 0)}</summary>${table(later)}</details>`}`;
 }
 
-function differingTable(report: Report): Html {
-  return html`<div class="scroll"><table><thead><tr><th>Bill</th><th>Card</th><th class="n">Purchases here</th><th class="n">Leumi paid</th><th class="n">Difference</th></tr></thead><tbody>${report.differing.map(bill =>
+/** The bills whose difference counts in this month, so an old one is not shown for ever. */
+const differingIn = (report: Report, month: string, basis: Basis) => report.differing.filter(bill =>
+  report.entries.some(entry => entry.id === null && entry.accountId === bill.accountId && entry.billDay === bill.day &&
+    entry.currency === bill.currency && monthOf(entry, basis) === month));
+
+function differingTable(report: Report, bills: Report['differing']): Html {
+  return html`<div class="scroll"><table><thead><tr><th>Bill</th><th>Card</th><th class="n">Purchases here</th><th class="n">Leumi paid</th><th class="n">Difference</th></tr></thead><tbody>${bills.map(bill =>
     html`<tr><td>${shortDay(bill.day)}</td><td>${swatch(loginOf(report, bill.accountId))}${nameOf(report, bill.accountId)}</td><td class="n">${money(-bill.total)}</td><td class="n">${money(-(bill.total + bill.difference!))}</td><td class="n"><b>${money(-bill.difference!)}</b></td></tr>`)}</tbody></table></div>`;
 }
 
