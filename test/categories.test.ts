@@ -45,8 +45,19 @@ test('names and card company categories land in one list', () => {
   assert.deepEqual([of('חברת החשמל', 'דלק, חשמל וגז'), of('פז', 'דלק, חשמל וגז')], ['Bills', 'Transport']);
   assert.deepEqual(['סופר-פארם דיזנגוף', 'סופר יודה', 'חברת החשמל', 'ביטוח לאומי', 'פז תל אביב', 'NETFLIX.COM'].map(name => of(name)),
     ['Health', 'Groceries', 'Bills', 'Fees & taxes', 'Transport', 'Leisure']);
+  const shops: Record<string, string[]> = {
+    'Loans': ['פרעון הלוואה', 'פירעון הלוואה', 'החזר הלואה'], 'Housing': ['לאומי למשכנת-י', 'תשלום משכנתא'],
+    'Health': ['מגן דוד אדום', 'מכבידנט חיפה', 'קרן מכבי-י'], 'Clothing': ['תמנון חיפה', 'קיווי'],
+    'Shopping': ['קרביץ ישראל', 'זול סטוק', 'לאומי בונוס'], 'Leisure': ['דקטלון ישראל', 'אקמי פיטנס'],
+    'Children & education': ['הפיראט האדום', 'חוגים לכולם', 'מרכז לגיל הרך', 'השכלה גבוהה'],
+    'Eating out': ['אקמי גלידות', 'גלידריה', 'ביסקוטי', 'מאפה נאמן'], 'Transport': ['צמיגי אקמי', 'חניוני אקמי'],
+    'Bills': ['ניהול ואחזקת מבנים'], 'Gifts & donations': ['בית כנסת אקמי', 'בית הכנסת הגדול', 'ישיבת אקמי'],
+  };
+  for (const [category, names] of Object.entries(shops)) for (const name of names) assert.equal(of(name), category, name);
+  // Money lent to you is not a repayment.
+  assert.equal(of('העמדת הלוואה'), 'Uncategorised');
   // Short words inside longer ones are not a match.
-  for (const name of ['פזית', 'Orbit', 'Brent', 'גזר', 'Shop']) assert.equal(of(name), 'Uncategorised', name);
+  for (const name of ['פזית', 'Orbit', 'Brent', 'גזר', 'תמנונים', 'משכנתי', 'Shop']) assert.equal(of(name), 'Uncategorised', name);
 });
 
 test('a choice beats the card company, which beats the same shop elsewhere, which beats a guess', () => {
