@@ -59,6 +59,16 @@ Changes to shared files affect every bank, so test all three.
 - **Login codes:** 1 is success, 4 means wrong details.
 - **Watch for:** if the charge lookup fails, the sync still succeeds, but with no balance.
 
+### Categories
+
+Cal sends a category name with each purchase (`branchCodeDesc`). Max sends only a number
+(`categoryId`), which the fork turns into a name with the list in `Max/scrape/MaxShapeCategories.ts`.
+If Max adds one, compare that list with https://www.max.co.il/api/contents/getCategories, which
+needs no login. Leumi sends none. `src/categories.ts` turns their names into the app's own list and
+guesses the rest from the shop's name.
+
+The first Cal and Max syncs after this was added cover 180 days again, to collect older categories.
+
 ### Plus and minus
 
 Card companies report a purchase as a positive number. The scraper flips purchases to

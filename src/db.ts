@@ -4,7 +4,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { LOGIN_COLUMNS } from './logins.ts';
 import { PATHS } from './paths.ts';
-import { accountsTable, migrate, readAsCurrent, syncRunsTable } from './migrate.ts';
+import { accountsTable, migrate, readAsCurrent, SHOP_COLUMNS, syncRunsTable } from './migrate.ts';
 
 /** The parts of a scraped transaction the app stores. */
 export interface Txn {
@@ -19,6 +19,8 @@ export interface Txn {
   memo?: string;
   status: string;
   installments?: { number: number; total: number };
+  /** The card company's own name for the kind of shop. Leumi sends none. */
+  category?: string;
 }
 
 export interface Account {
@@ -59,9 +61,12 @@ CREATE TABLE IF NOT EXISTS transactions (
   status TEXT NOT NULL,
   first_seen_run INTEGER NOT NULL REFERENCES sync_runs (id),
   last_seen_run INTEGER NOT NULL REFERENCES sync_runs (id),
+  bank_category TEXT, -- as the company sent it; empty if it sent none, null if saved before it was kept
+  category TEXT, -- chosen by a person for this transaction alone
   UNIQUE (account_id, fingerprint, occurrence)
 );
 CREATE INDEX IF NOT EXISTS transactions_day ON transactions (day);
+CREATE TABLE IF NOT EXISTS shop_categories ${SHOP_COLUMNS};
 CREATE TABLE IF NOT EXISTS balances (
   account_id INTEGER NOT NULL REFERENCES accounts (id), day TEXT NOT NULL,
   amount INTEGER NOT NULL, currency TEXT NOT NULL, PRIMARY KEY (account_id, day)
@@ -149,11 +154,12 @@ export function saveAccounts(
   const upsertTxn = db.prepare(
     `INSERT INTO transactions (account_id, fingerprint, occurrence, bank_identifier, day,
        processed_day, amount, currency, original_amount, original_currency, description, memo,
-       status, first_seen_run, last_seen_run)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       status, first_seen_run, last_seen_run, bank_category)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (account_id, fingerprint, occurrence) DO UPDATE SET
        processed_day = excluded.processed_day, memo = excluded.memo, status = excluded.status,
-       last_seen_run = excluded.last_seen_run`);
+       last_seen_run = excluded.last_seen_run,
+       bank_category = coalesce(nullif(excluded.bank_category, ''), bank_category, '')`);
   const upsertBalance = db.prepare(
     `INSERT INTO balances (account_id, day, amount, currency) VALUES (?, ?, ?, ?)
      ON CONFLICT (account_id, day) DO UPDATE SET
@@ -177,7 +183,8 @@ export function saveAccounts(
           id, print, occurrence, t.identifier === undefined ? null : String(t.identifier),
           israelDay(t.date), israelDay(t.processedDate || t.date), toMinor(t.chargedAmount),
           t.chargedCurrency ?? t.originalCurrency, toMinor(t.originalAmount), t.originalCurrency,
-          t.description.trim(), t.memo ?? null, t.status, runId, runId);
+          t.description.trim(), t.memo ?? null, t.status, runId, runId,
+          t.category?.trim() ?? '');
       }
       if (account.balance !== undefined) {
         upsertBalance.run(id, israelDay(new Date()), toMinor(account.balance), account.currency);

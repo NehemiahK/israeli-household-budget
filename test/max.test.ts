@@ -30,7 +30,7 @@ function fakeMax(loginStatus: number) {
     const filter = JSON.parse(url.searchParams.get('filterData')!);
     return Response.json({ result: {
       transactions: filter.date === month ? [
-        row('a', 100), row('b', -20),
+        row('a', 100, { categoryId: 20 }), row('b', -20),
         row('c', 50, { purchaseDate: `${dayAt(-200)}T00:00:00`, comments: 'תשלום 3 מתוך 12' }),
         row('d', 70, { purchaseDate: `${dayAt(-200)}T00:00:00` }),
       ] : [],
@@ -44,6 +44,8 @@ test('Max purchases and the amount owed are negative; refunds are positive', asy
   const accounts = await fetchAccounts('max', credentials, new Date(Date.now() - 10 * 86_400_000));
   assert.deepEqual(accounts.map(a => [a.accountNumber, a.balance, a.currency]), [['4321', -150.5, 'ILS']]);
   assert.deepEqual(accounts[0]!.txns.map(x => x.chargedAmount).sort((a, b) => a - b), [-100, -50, 20]);
+  assert.deepEqual(new Map(accounts[0]!.txns.map(x => [x.chargedAmount, x.category])),
+    new Map([[-100, 'מסעדות, קפה וברים'], [20, undefined], [-50, undefined]]));
   // The old purchase is kept only for the instalment billed now.
   const instalment = accounts[0]!.txns.find(x => x.installments)!;
   assert.deepEqual(instalment.installments, { number: 3, total: 12 });

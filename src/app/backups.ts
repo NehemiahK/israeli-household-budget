@@ -9,7 +9,7 @@ import { loadReport } from '../report.ts';
 const KEEP = 30;
 const DAILY = /^budget-\d{4}-\d{2}-\d{2}\.db$/;
 const SHOWN = /^(budget|before-(restore|removal))-[\dTZ-]+\.db$/;
-const TABLES = new Set(['accounts', 'sync_runs', 'transactions', 'balances', 'logins']);
+const TABLES = new Set(['accounts', 'sync_runs', 'transactions', 'balances', 'logins', 'shop_categories']);
 
 export interface Backup { name: string; at: Date; bytes: number }
 type Files = Pick<Paths, 'db' | 'backups'>;

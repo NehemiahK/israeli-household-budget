@@ -143,7 +143,7 @@ test('the dashboard reads an old backup without changing it', t => {
   const report = loadReport(db, NOW);
   assert.match(overview(report, new URLSearchParams(), 'read', NOW), /Cal \(spouse\) 3003/);
   assert.match(transactions(report, new URLSearchParams()), /<b>5<\/b> transactions/);
-  assert.throws(() => db.exec('DELETE FROM transactions'), /readonly/);
+  assert.throws(() => db.exec('DELETE FROM transactions'), /readonly|is a view/);
   db.close();
   assert.equal(hash(path), before);
   assert.deepEqual(backups(), []);
@@ -159,4 +159,35 @@ test('balances saved before currencies existed become shekels', t => {
   const db = openDb(path);
   assert.deepEqual(rows(db, 'SELECT amount, currency FROM balances'), [[500, 'ILS']]);
   db.close();
+});
+
+test('a database from before categories gets them, and reads the same before and after', t => {
+  const { path, backups } = oldDb(t);
+  openDb(path).close();
+  const old = new DatabaseSync(path);
+  old.exec('ALTER TABLE transactions DROP COLUMN category; ALTER TABLE transactions DROP COLUMN bank_category; DROP TABLE shop_categories');
+  old.close();
+  const before = readDb(path);
+  const report = loadReport(before, NOW);
+  before.close();
+  const db = openDb(path);
+  assert.deepEqual(loadReport(db, NOW), report);
+  assert.deepEqual(rows(db, 'SELECT count(*), count(bank_category), count(category) FROM transactions'), [[5, 0, 0]]);
+  db.close();
+  assert.equal(backups().length, 2);
+});
+
+test('a database that cannot be opened is closed again, so Windows can move or delete the file', t => {
+  const { path } = oldDb(t, `PRAGMA foreign_keys = OFF; ${OLD} DELETE FROM accounts WHERE id = 7;`);
+  const used = t.mock.method(DatabaseSync.prototype, 'exec');
+  const open = () => used.mock.calls.filter(call => (call.this as DatabaseSync).isOpen).length;
+  assert.throws(() => openDb(path), /left as it was/);
+  assert.ok(used.mock.callCount() > 0);
+  assert.equal(open(), 0);
+
+  const broken = oldDb(t, 'CREATE TABLE accounts (id INTEGER PRIMARY KEY, bank TEXT)');
+  used.mock.resetCalls();
+  assert.throws(() => readDb(broken.path));
+  assert.ok(used.mock.callCount() > 0);
+  assert.equal(open(), 0);
 });

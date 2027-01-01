@@ -1,3 +1,4 @@
+import { UNCATEGORISED } from '../categories.ts';
 import { displayName, type Login } from '../logins.ts';
 import {
   instalmentOf, isLaterPayment, addMonths, monthOf, months, type Account, type Basis, type Entry, type Kind, type Month, type Report,
@@ -86,8 +87,9 @@ export function overview(report: Report, query: URLSearchParams, mode: Mode = 'r
   ${figure('Card bills coming', money(-sum(report.upcoming.map(bill => bill.total)), 0),
     report.upcoming[0] ? `Next on ${shortDay(report.upcoming[0].day)}` : 'None')}</div></section>
 <section><h2>Spending by month</h2>${chart(report, all, month, by)}</section>
-<div class="pair"><section><h2>Where it went</h2>${accountsList(report, month, by)}</section>
-<section><h2>Largest in ${monthName(month.month)}</h2>${largest(report, month, basis)}</section></div>
+<div class="pair"><section><h2>Where it went</h2>${categoriesList(all, month, by)}</section>
+<div class="column-stack"><section><h2>By account</h2>${accountsList(report, month, by)}</section>
+<section><h2>Largest in ${monthName(month.month)}</h2>${largest(report, month, basis)}</section></div></div>
 <section><h2>Card bills coming</h2>${upcomingTable(report)}</section>
 ${report.differing.length > 0 && html`<section><h2>Bills that don’t add up</h2>
 <p class="hint">Leumi paid a different amount from the purchases saved here. The difference is counted in spending, so the totals still match your bank.</p>${differingTable(report)}</section>`}`;
@@ -178,6 +180,27 @@ function chart(report: Report, all: Month[], selected: Month, by: string | undef
     html`<tr><th>${longMonth(month.month)}</th>${series.map(item => html`<td class="n">${money(spentFrom(month, item))}</td>`)}<td class="n"><b>${money(month.spent)}</b></td>${report.hasBank && html`<td class="n">${money(month.income)}</td>`}</tr>`)}</tbody></table></div></details>`;
 }
 
+/** Largest first, with what has no category last, as it is work left to do rather than a kind of spending. */
+const ranked = (spending: Map<string, number>) => [...spending].filter(([, spent]) => spent !== 0)
+  .sort(([a, x], [b, y]) => Number(a === UNCATEGORISED) - Number(b === UNCATEGORISED) || y - x);
+
+function categoriesList(all: Month[], month: Month, by: string | undefined): Html {
+  const rows = ranked(month.byCategory);
+  if (rows.length === 0) return html`<p class="empty">Nothing spent this month.</p>`;
+  const most = Math.max(1, ...rows.map(([, spent]) => spent));
+  const totals = new Map<string, number>();
+  for (const { byCategory } of all) for (const [name, spent] of byCategory) totals.set(name, (totals.get(name) ?? 0) + spent);
+  const newest = all.toReversed();
+  const to = (target: Month, category: string) => link('/transactions', { month: target.month, by, category });
+  return html`<ul class="bars">${rows.map(([name, spent]) => html`<li><a href="${to(month, name)}"><span><bdi>${name}</bdi></span><b>${money(spent, 0)}</b>
+<i class="track"><i class="${name === UNCATEGORISED ? 'c0' : 'plain-bar'}" style="width:${Math.max(0, spent / most * 100).toFixed(2)}%"></i></i></a></li>`)}</ul>
+<details><summary>Compare months</summary><div class="scroll"><table><thead><tr><th>Category</th>${newest.map(item =>
+    html`<th class="n">${shortMonth(item.month)}</th>`)}</tr></thead><tbody>${ranked(totals).map(([name]) => html`<tr><th><bdi>${name}</bdi></th>${newest.map(item => {
+    const spent = item.byCategory.get(name) ?? 0;
+    return html`<td class="n">${spent === 0 ? '–' : html`<a href="${to(item, name)}">${money(spent, 0)}</a>`}</td>`;
+  })}</tr>`)}</tbody></table></div></details>`;
+}
+
 function accountsList(report: Report, month: Month, by: string | undefined): Html {
   const rows = report.accounts.map(account => ({ account, spent: month.byAccount.get(account.id) ?? 0 }))
     .filter(row => row.spent !== 0).sort((a, b) => b.spent - a.spent);
@@ -234,13 +257,13 @@ export function matches(entry: Entry, search: string): boolean {
   return Number.isFinite(amount) && amount !== 0 && Math.round(Math.abs(amount) * 100) === Math.abs(entry.amount);
 }
 
-export function transactions(report: Report, query: URLSearchParams, mode: Mode = 'read'): string {
+export function transactions(report: Report, query: URLSearchParams, mode: Mode = 'read', message?: string): string {
   const get = (name: string) => query.get(name) ?? '';
-  const [q, month, account, kind] = [get('q').slice(0, 100), get('month'), get('account'), get('kind')];
+  const [q, month, account, kind, category] = [get('q').slice(0, 100), get('month'), get('account'), get('kind'), get('category')];
   const basis: Basis = get('by') === 'bill' ? 'bill' : 'purchase';
   const found = report.entries.filter(entry =>
     (!month || monthOf(entry, basis) === month) && (!account || String(entry.accountId) === account) &&
-    (!KINDS[kind] || entry.kind === KINDS[kind][1]) && matches(entry, q));
+    (!category || entry.category === category) && (!KINDS[kind] || entry.kind === KINDS[kind][1]) && matches(entry, q));
   const pages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
   const page = Math.min(pages, Math.max(1, Math.floor(Number(get('page'))) || 1));
   const shown = found.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
@@ -250,23 +273,27 @@ export function transactions(report: Report, query: URLSearchParams, mode: Mode 
   const option = (value: string, label: string, chosen: string) =>
     html`<option value="${value}"${value === chosen && html` selected`}>${label}</option>`;
   const at = (number: number) => link('/transactions',
-    { q, month, account, kind, by: basis === 'bill' ? 'bill' : undefined, page: String(number) });
+    { q, month, account, category, kind, by: basis === 'bill' ? 'bill' : undefined, page: String(number) });
+  const back = at(page).split('?')[1] ?? '';
+  const categories = [...new Set(report.entries.map(entry => entry.category).filter(Boolean))].sort();
 
-  const body = html`<h1 class="page">Transactions</h1>
+  const body = html`<h1 class="page">Transactions</h1>${message && html`<p class="message" role="status">${message}</p>`}
 <form class="filters" action="/transactions" role="search">
   <label class="grow">Search<input type="search" name="q" id="q" value="${q}" placeholder="Shop, note or amount" autocomplete="off" maxlength="100"></label>
   <label>Month<select name="month" id="month">${option('', 'All months', month)}${options.map(value => option(value, longMonth(value), month))}</select></label>
   <label>Account<select name="account" id="account">${option('', 'All accounts', account)}${report.accounts.map(item => option(String(item.id), accountName(report, item), account))}</select></label>
+  <label>Category<select name="category" id="category">${option('', 'All categories', category)}${categories.map(value => option(value, value, category))}</select></label>
   <label>Type<select name="kind" id="kind">${option('', 'Everything', kind)}${Object.entries(KINDS).map(([value, [label]]) => option(value, label, kind))}</select></label>
   ${basis === 'bill' && html`<input type="hidden" name="by" value="bill">`}<button>Search</button></form>
 <p class="result"><b>${found.length.toLocaleString('en-US')}</b> ${found.length === 1 ? 'transaction' : 'transactions'} · <b>${money(spent)}</b> spent · <b>${money(income)}</b> in${
-  basis === 'bill' && ' · months by bill date'}${(q || month || account || kind) && html` <a href="/transactions">Clear filters</a>`}</p>
-${shown.length === 0 ? html`<p class="empty">Nothing matches. Try fewer filters.</p>` : html`<div class="panel"><table class="ledger"><thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="n">Amount</th></tr></thead><tbody>${shown.map(entry => ledgerRow(report, entry))}</tbody></table></div>`}
+  basis === 'bill' && ' · months by bill date'}${(q || month || account || kind || category) && html` <a href="/transactions">Clear filters</a>`}</p>
+${shown.length === 0 ? html`<p class="empty">Nothing matches. Try fewer filters.</p>` : html`<div class="panel"><table class="ledger"><thead><tr><th>Date</th><th>Description</th><th>Account</th><th class="n">Amount</th></tr></thead><tbody>${shown.map(entry => ledgerRow(report, entry, mode === 'app' ? back : null))}</tbody></table></div>`}
 ${pages > 1 && html`<nav class="pages" aria-label="Pages">${page > 1 && html`<a href="${at(page - 1)}">Newer</a>`}<span>Page ${page} of ${pages}</span>${page < pages && html`<a href="${at(page + 1)}">Older</a>`}</nav>`}`;
   return layout('Transactions', 'transactions', report, body, mode);
 }
 
-function ledgerRow(report: Report, entry: Entry): Html {
+/** `back` is the list to return to after changing a category; null where nothing can be changed. */
+function ledgerRow(report: Report, entry: Entry, back: string | null): Html {
   const payment = instalmentOf(entry);
   const tags = [
     payment !== null && `Payment ${payment.number} of ${payment.total}`,
@@ -275,11 +302,14 @@ function ledgerRow(report: Report, entry: Entry): Html {
     !entry.itemised && 'No details',
     entry.workPaid > 0 && `Work paid ${money(entry.workPaid)}`,
   ].filter(tag => tag !== false);
+  const category = entry.category && (back !== null && entry.id !== null
+    ? html`<a class="tag" href="${link(`/transactions/${entry.id}`, { back })}" aria-label="Category: ${entry.category}. Change it"><bdi>${entry.category}</bdi></a>`
+    : html`<span class="tag"><bdi>${entry.category}</bdi></span>`);
   const amount = entry.kind === 'other currency'
     ? `${money(entry.amount).replace('₪', '')} ${entry.currency}` : `${entry.amount > 0 ? '+' : ''}${money(entry.amount)}`;
   return html`<tr${entry.kind === 'card payment' && html` class="quiet"`}><td>${longDay(entry.day)}${entry.company !== 'leumi' &&
     html`<small>Bill ${shortDay(entry.billDay)}</small>`}</td><td class="what"><bdi>${entry.description}</bdi>${entry.memo &&
-    html`<small><bdi>${entry.memo}</bdi></small>`}${tags.map(tag => html`<span class="tag">${tag}</span>`)}</td><td>${swatch(loginOf(report, entry.accountId))}${
+    html`<small><bdi>${entry.memo}</bdi></small>`} ${category}${tags.map(tag => html`<span class="tag">${tag}</span>`)}</td><td>${swatch(loginOf(report, entry.accountId))}${
     nameOf(report, entry.accountId)}</td><td class="n${entry.amount > 0 && entry.kind !== 'card payment' && ' in'}">${amount}</td></tr>`;
 }
 

@@ -16,10 +16,12 @@ export function demoDb(now = new Date()): DatabaseSync {
     identifier: ++reference, date, processedDate: billed, originalAmount: amount, originalCurrency: 'ILS',
     chargedAmount: amount, description, status: 'completed', ...over,
   });
-  const shops: [string, number][] = [
-    ['סופר הדוגמה', 320], ['Demo Coffee', 24], ['מאפיית הדגמה', 38], ['Example Fuel', 260],
-    ['Sample Pharmacy', 95], ['ירקות לדוגמה', 85], ['Demo Books', 120], ['מסעדת הדוגמה', 210],
-    ['Example Streaming', 45], ['Sample Clothing with a rather long shop name', 280],
+  // The card companies send their own categories, in Hebrew; the last shop has none.
+  const shops: [name: string, typical: number, category: string][] = [
+    ['סופר הדוגמה', 320, 'מזון ומשקאות'], ['Demo Coffee', 24, 'מסעדות'], ['מאפיית הדגמה', 38, 'מזון ומשקאות'],
+    ['Example Fuel', 260, 'אנרגיה'], ['Sample Pharmacy', 95, 'רפואה ובריאות'], ['ירקות לדוגמה', 85, 'מזון ומשקאות'],
+    ['Demo Books', 120, 'פנאי בילוי'], ['מסעדת הדוגמה', 210, 'מסעדות'], ['Example Streaming', 45, 'פנאי בילוי'],
+    ['Sample Clothing with a rather long shop name', 280, 'אופנה'], ['Demo Corner', 60, ''],
   ];
   const cards: [bank: string, number: string, perMonth: number][] = [
     ['max', '1001', 9], ['cal', '2002', 7], ['cal', '2003', 4], ['max-spouse', '3001', 4], ['cal-spouse', '4001', 14],
@@ -36,11 +38,12 @@ export function demoDb(now = new Date()): DatabaseSync {
       for (let i = 0; i < perMonth; i++) {
         const date = day(ago, 1 + Math.floor(random() * 27));
         if (Date.parse(date) > now.getTime()) continue;
-        const [shop, typical] = shops[Math.floor(random() * shops.length)]!;
+        const [shop, typical, sector] = shops[Math.floor(random() * shops.length)]!;
         const amount = -round(typical * (0.5 + random()));
+        const category = sector;
         rows.push(accountNumber === '2003'
-          ? txn(date, billed, round(amount * 0.2), shop, { originalAmount: amount, memo: 'מתקציב העבודה' })
-          : txn(date, billed, amount, shop));
+          ? txn(date, billed, round(amount * 0.2), shop, { originalAmount: amount, memo: 'מתקציב העבודה', category })
+          : txn(date, billed, amount, shop, { category }));
       }
       if (accountNumber === '1001') rows.push(txn(day(6, 12), billed, -199.9, 'Demo Furniture',
         { originalAmount: -1199.4, installments: { number: 6 - ago, total: 6 }, memo: `תשלום ${6 - ago} מתוך 6` }));

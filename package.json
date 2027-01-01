@@ -20,7 +20,7 @@
     "notify": "node --env-file=.env src/notify.ts"
   },
   "dependencies": {
-    "@sergienko4/israeli-bank-scrapers": "file:vendor/israeli-bank-scrapers-6098c197.tgz"
+    "@sergienko4/israeli-bank-scrapers": "file:vendor/israeli-bank-scrapers-9684c9bf.tgz"
   },
   "devDependencies": {
     "@types/node": "26.6.12",

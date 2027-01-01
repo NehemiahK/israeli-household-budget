@@ -10,7 +10,8 @@ const billed = day(5);
 
 /** Stands in for Cal's API; no request leaves the machine. */
 function fakeCal(loginStatus: number, framesStatus = 1) {
-  const row = (trnIntId: string, trnAmt: number, curPaymentNum = 0) => ({
+  const row = (trnIntId: string, trnAmt: number, curPaymentNum = 0, branchCodeDesc = '') => ({
+    branchCodeDesc,
     trnIntId, trnAmt, amtBeforeConvAndIndex: trnAmt, merchantName: 'Shop',
     trnPurchaseDate: `${bought}T12:00:00`, debCrdDate: `${billed}T00:00:00`,
     trnCurrencySymbol: '₪', debCrdCurrencySymbol: '₪', trnTypeCode: curPaymentNum ? '8' : '5',
@@ -34,7 +35,7 @@ function fakeCal(loginStatus: number, framesStatus = 1) {
     const { month, year } = await request.json() as { month: string; year: string };
     const match = Number(month) === Number(billed.slice(5, 7)) && year === billed.slice(0, 4);
     return reply({ bankAccounts: [{ debitDates: [{
-      transactions: match ? [row('a', 100), row('b', -20), row('c', 50, 2)] : [] }] }] });
+      transactions: match ? [row('a', 100, 0, 'מסעדות'), row('b', -20), row('c', 50, 2)] : [] }] }] });
   });
 }
 
@@ -45,6 +46,7 @@ test('Cal signs, billing date and instalment number are kept', async t => {
   assert.deepEqual([account!.accountNumber, account!.balance, account!.currency], ['4321', -150.5, 'ILS']);
   const byId = new Map(account!.txns.map(txn => [String(txn.identifier), txn]));
   assert.deepEqual(['a', 'b', 'c'].map(id => byId.get(id)?.chargedAmount), [-100, 20, -50]);
+  assert.deepEqual(['a', 'b'].map(id => byId.get(id)!.category), ['מסעדות', undefined]);
   assert.equal(byId.get('a')!.installments, undefined);
   assert.equal(byId.get('c')!.installments?.number, 2);
   assert.notEqual(byId.get('a')!.processedDate, byId.get('a')!.date);

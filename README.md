@@ -4,7 +4,7 @@ See what your household spends, from your Leumi, Max and Cal accounts. It runs o
 computer, and everything stays there.
 
 - Fetches new transactions once a day
-- Shows spending by month and by card, with search
+- Shows spending by month, by category and by card, with search
 - Counts a card purchase once, not again when the bill is paid
 - Any number of logins, so a couple can see everything together
 
@@ -56,6 +56,13 @@ take a few minutes. After that it syncs every morning, or as soon as the compute
 
 If a login fails twice, the app stops trying, because more could lock your account. It says what to do.
 
+## Categories
+
+Every purchase gets a category by itself: the card company's own one, the one the same shop has elsewhere, or a guess
+from the shop's name. To change it, open **Transactions** and choose the category next to the purchase.
+Use your choice for everything with that name or only that purchase, and add a category by typing its
+name. Your choices are kept in the database, and so in its backups.
+
 ## Everyday tasks
 
 | To | With Docker | Without |
@@ -89,7 +96,8 @@ No framework, no build step, and one dependency: a
 
 - `npm install`, then `npm test` and `npm run type-check`. No test contacts a bank.
 - `npm run dashboard -- --demo` shows the dashboard with made-up data.
-- `src/app/` is the app: password, logins, daily sync and backups. `src/report.ts` decides what counts as spending.
+- `src/app/` is the app: password, logins, daily sync and backups. `src/report.ts` decides what counts as spending,
+  and `src/categories.ts` holds the words that decide a category.
 - [How bank data is fetched, and what to do when it breaks](docs/scraper-guide.md)
 - [The older Raspberry Pi setup](docs/raspberry-pi.md)
 

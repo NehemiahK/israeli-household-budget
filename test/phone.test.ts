@@ -66,7 +66,11 @@ test('phones can look, over a checked connection, after signing in, and change n
     assert.equal(status, 200);
     assert.match(body, /Sign out/);
     assert.doesNotMatch(body, /href="\/(logins|settings)|npm run|undefined|NaN/);
+    assert.match(body, /Groceries/);
+    assert.doesNotMatch(body, /href="\/transactions\/\d/, 'categories are shown, not changed');
   }
+  assert.equal((await send('GET', '/transactions/1')).status, 404);
+  assert.equal((await send('POST', '/transactions/1', 'category=Pets')).status, 404);
   for (const path of ['/logins', '/logins/new', '/settings', '/settings/backup']) {
     assert.equal((await send('GET', path)).status, 404, path);
     assert.equal((await send('POST', path)).status, 404, path);

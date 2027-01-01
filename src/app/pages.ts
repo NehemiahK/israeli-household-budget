@@ -1,6 +1,8 @@
-import { html, type Html } from '../dashboard/html.ts';
+import { CATEGORIES, UNCATEGORISED, type Source } from '../categories.ts';
+import { html, longDay, money, type Html } from '../dashboard/html.ts';
 import { header, page, syncTime } from '../dashboard/pages.ts';
 import { COMPANIES, displayName, type Company, type Login } from '../logins.ts';
+import type { Entry } from '../report.ts';
 import { MAX_FAILURES, type Run } from '../runs.ts';
 import { MIN_PASSWORD } from './auth.ts';
 import type { Backup } from './backups.ts';
@@ -99,6 +101,30 @@ export function removeLoginPage(login: Login, transactions: number): string {
 <label class="check"><input type="radio" name="history" value="keep" checked> Keep them. The login stays in the list, paused.</label>
 <label class="check"><input type="radio" name="history" value="delete"> Delete them from the dashboard. Totals will change. A backup is saved first, so they stay in your backups.</label></fieldset>
 <button>Remove</button></form><p><a href="/logins">Cancel</a></p></section>`, header('logins', 'app', ''));
+}
+
+const WHY: Record<Source, string> = {
+  chosen: 'You chose this for this transaction.', shop: 'You chose this for everything with this name.',
+  bank: 'Based on the card company’s own category.', 'same shop': 'The same name has this category on another purchase.',
+  name: 'Guessed from the name.', none: 'Nothing here says what it is.',
+};
+
+/** `used` are the categories already in the list, which may include ones people added. */
+export function categoryPage(entry: Entry, used: readonly string[], same: number, back: string): string {
+  const names = [...new Set([...CATEGORIES, ...used])].filter(name => name !== UNCATEGORISED).sort();
+  const chosen = entry.categorySource === 'chosen' || entry.categorySource === 'shop';
+  const only = entry.categorySource === 'chosen' && same > 1;
+  return page('Change category', html`<section class="narrow"><h1><bdi>${entry.description}</bdi></h1>
+<p class="note">${longDay(entry.day)} · ${money(Math.abs(entry.amount))}${entry.amount > 0 && ' refund'}</p>
+<p>Now <b><bdi>${entry.category}</bdi></b>. ${WHY[entry.categorySource]}</p>
+<form method="post" action="/transactions/${entry.id}" class="stack-form"><input type="hidden" name="back" value="${back}">
+<label>Category<select name="category"><option value="">Automatic</option>${names.map(name =>
+    html`<option value="${name}"${chosen && name === entry.category && html` selected`}>${name}</option>`)}</select></label>
+<label>Or a new one<input name="new" maxlength="40" autocomplete="off"></label>
+<fieldset><legend>Use it for</legend>
+<label class="check"><input type="radio" name="scope" value="shop"${!only && html` checked`}> ${same > 1 ? `All ${same} with this name, and later ones` : 'This one, and later ones with this name'}</label>
+<label class="check"><input type="radio" name="scope" value="one"${only && html` checked`}> Only this one</label></fieldset>
+<button>Save</button></form><p><a href="/transactions?${back}">Cancel</a></p></section>`, header('transactions', 'app', ''));
 }
 
 const size = (bytes: number) => bytes < 1_000_000 ? `${Math.ceil(bytes / 1000)} KB` : `${(bytes / 1_000_000).toFixed(1)} MB`;

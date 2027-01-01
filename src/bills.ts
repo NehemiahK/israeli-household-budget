@@ -29,7 +29,8 @@ export const LEDGER = `WITH
       (SELECT min(o.id) FROM numbered o WHERE o.company = 'leumi' AND o.number = n.number)
     ELSE n.id END AS main_id FROM numbered n),
   ledger AS (SELECT min(t.id) AS id, o.main_id AS account_id, o.company, t.day, t.processed_day,
-      t.amount, t.currency, t.original_amount, t.description, t.memo
+      t.amount, t.currency, t.original_amount, t.description, t.memo,
+      t.bank_category, t.category
     FROM transactions t JOIN owned o ON o.id = t.account_id
     GROUP BY o.main_id, t.fingerprint, t.occurrence)`;
 

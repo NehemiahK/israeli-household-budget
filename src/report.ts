@@ -1,5 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { LEDGER, matchBills, type Bill } from './bills.ts';
+import { categoriser, UNCATEGORISED, type Source } from './categories.ts';
 import { israelDay } from './db.ts';
 import { listLogins, type Company, type Login } from './logins.ts';
 
@@ -9,6 +10,8 @@ export type Kind = 'spending' | 'income' | 'card payment' | 'other currency';
 
 /** One line of the budget. Amounts are in agorot; money out is negative. */
 export interface Entry {
+  /** The transaction's own id; null for a bill difference, which is worked out here. */
+  id: number | null;
   day: string;
   billDay: string;
   company: Company;
@@ -22,6 +25,9 @@ export interface Entry {
   kind: Kind;
   /** False for the part of a card payment that no saved purchase explains. */
   itemised: boolean;
+  /** Only spending has one; empty for anything else. */
+  category: string;
+  categorySource: Source;
 }
 
 export interface Account { id: number; login: Login; number: string }
@@ -66,18 +72,24 @@ export function loadReport(db: DatabaseSync, now = new Date()): Report {
     .all().map((row): Account => ({ id: Number(row.id), login: login(row.login_id), number: String(row.number) }));
   const rows = db.prepare(
     `${LEDGER} SELECT id, day, processed_day AS billDay, company, account_id AS accountId, description,
-       coalesce(memo, '') AS memo, amount, currency, original_amount AS original
+       coalesce(memo, '') AS memo, amount, currency, original_amount AS original,
+       bank_category AS bankCategory, category AS chosenCategory
      FROM ledger ORDER BY id`,
-  ).all() as unknown as (Omit<Entry, 'workPaid' | 'kind' | 'itemised'> & { id: number; original: number })[];
+  ).all() as unknown as (Omit<Entry, 'workPaid' | 'kind' | 'itemised' | 'category' | 'categorySource'> &
+    { id: number; original: number; bankCategory: string | null; chosenCategory: string | null })[];
+  const categorise = categoriser(db, rows);
 
-  const entries = rows.map(({ id, original, ...row }): Entry => {
+  const entries = rows.map(({ original, bankCategory, chosenCategory, ...row }): Entry => {
+    const { id } = row;
     const kind: Kind = row.currency !== 'ILS' ? 'other currency'
       : row.company !== 'leumi' ? 'spending'
         // A card payment with no bill here is the only trace of that spending, so it counts.
         : cardPayments.has(id) && !missing.has(id) ? 'card payment'
           : row.amount > 0 && !missing.has(id) ? 'income' : 'spending';
     const workPaid = row.memo.includes(WORK_NOTE) ? Math.max(0, row.amount - original) : 0;
-    return { ...row, kind, workPaid, itemised: !missing.has(id) };
+    const { category, source } = kind === 'spending'
+      ? categorise({ description: row.description, bankCategory, chosenCategory }) : { category: '', source: 'none' as const };
+    return { ...row, kind, workPaid, itemised: !missing.has(id), category, categorySource: source };
   });
 
   const differing = bills.filter(bill => bill.state === 'differs');
@@ -85,6 +97,7 @@ export function loadReport(db: DatabaseSync, now = new Date()): Report {
     const days = rows.filter(row => row.accountId === bill.accountId && row.billDay === bill.day)
       .map(row => row.day).sort();
     entries.push({
+      id: null, category: UNCATEGORISED, categorySource: 'none',
       company: accounts.find(account => account.id === bill.accountId)!.login.company,
       day: days.at(-1)!, billDay: bill.day, accountId: bill.accountId,
       description: 'Bill difference with no details', memo: '', amount: bill.difference!,
@@ -143,11 +156,12 @@ export interface Month {
   income: number;
   workPaid: number;
   byAccount: Map<number, number>;
+  byCategory: Map<string, number>;
 }
 
 export function summarise(month: string, entries: readonly Entry[]): Month {
   const result: Month = {
-    month, spent: 0, income: 0, workPaid: 0, byAccount: new Map(),
+    month, spent: 0, income: 0, workPaid: 0, byAccount: new Map(), byCategory: new Map(),
   };
   for (const entry of entries) {
     if (entry.kind === 'income') result.income += entry.amount;
@@ -155,6 +169,7 @@ export function summarise(month: string, entries: readonly Entry[]): Month {
     result.spent -= entry.amount;
     result.workPaid += entry.workPaid;
     result.byAccount.set(entry.accountId, (result.byAccount.get(entry.accountId) ?? 0) - entry.amount);
+    result.byCategory.set(entry.category, (result.byCategory.get(entry.category) ?? 0) - entry.amount);
   }
   return result;
 }

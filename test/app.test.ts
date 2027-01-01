@@ -308,3 +308,36 @@ test('a file with hidden logic, or another app’s database, is refused and leav
   assert.deepEqual(readdirSync(join(dir, 'data')), ['budget.db']);
   assert.equal(existsSync(paths.backups), false);
 });
+
+test('a category can be chosen for one transaction or a whole shop, and undone', async t => {
+  const { get, post, begin, settled, paths } = await browser(t);
+  await begin();
+  await post('/logins', { company: 'cal', name: 'Cal', ...SECRET });
+  await settled();
+  const db = openDb(paths.db);
+  db.exec(`INSERT INTO transactions SELECT 50, account_id, 'other', 1, NULL, day, processed_day, amount, currency, original_amount,
+    original_currency, 'SHOP ', memo, status, first_seen_run, last_seen_run, bank_category, category FROM transactions WHERE id = 1`);
+  db.close();
+  const shown = async () => [...(await get('/transactions')).body.matchAll(/aria-label="Category: ([^"]*)\. Change it"/g)].map(found => found[1]);
+  assert.deepEqual(await shown(), ['Uncategorised', 'Uncategorised']);
+  assert.match((await get('/transactions/1?back=month%3D2025-12')).body, /All 2 with this name/);
+
+  const saved = await post('/transactions/1', { category: 'Groceries', new: '', scope: 'shop', back: 'month=2025-12' });
+  assert.deepEqual([saved.status, saved.to], [303, '/transactions?month=2025-12']);
+  assert.deepEqual(await shown(), ['Groceries', 'Groceries']);
+  await post('/transactions/50', { new: '<b>Pets', scope: 'one' });
+  assert.deepEqual((await shown()).sort(), ['&lt;b&gt;Pets', 'Groceries']);
+  assert.match((await get('/transactions?category=Groceries')).body, /<b>1<\/b> transaction /);
+  await post('/transactions/50', { category: '', scope: 'one' });
+  assert.deepEqual(await shown(), ['Groceries', 'Groceries']);
+  await post('/transactions/50', { category: '', scope: 'shop' });
+  assert.deepEqual(await shown(), ['Uncategorised', 'Uncategorised']);
+
+  assert.equal((await post('/transactions/1', { category: 'Made up', scope: 'shop' })).status, 400);
+  assert.equal((await post('/transactions/1', { category: 'Groceries' })).status, 400);
+  assert.equal((await post('/transactions/99', { category: 'Groceries', scope: 'shop' })).status, 404);
+  assert.equal((await post('/transactions/1', { category: 'Groceries', scope: 'shop' }, { origin: 'http://evil.example' })).status, 403);
+  // A new line in the address to return to must not become a header.
+  const odd = await post('/transactions/1', { category: 'Cash', scope: 'one', back: '//evil.example\r\nSet-Cookie: x=1' });
+  assert.match(odd.to!, /^\/transactions\?[^\r\n]*$/);
+});

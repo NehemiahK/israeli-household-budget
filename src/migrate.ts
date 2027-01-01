@@ -11,7 +11,9 @@ const has = (db: DatabaseSync, table: string, column: string) =>
 const lacksLogins = (db: DatabaseSync) => has(db, 'accounts', 'bank');
 /** Databases from before balances had a currency held only Leumi, in shekels. */
 const lacksCurrency = (db: DatabaseSync) => has(db, 'balances', 'amount') && !has(db, 'balances', 'currency');
-const isOld = (db: DatabaseSync) => lacksLogins(db) || lacksCurrency(db);
+/** Databases from before transactions had categories. */
+const lacksCategories = (db: DatabaseSync) => has(db, 'transactions', 'id') && !has(db, 'transactions', 'bank_category');
+const isOld = (db: DatabaseSync) => lacksLogins(db) || lacksCurrency(db) || lacksCategories(db);
 const count = (db: DatabaseSync, table: string) => Number(db.prepare(`SELECT count(*) AS n FROM ${table}`).get()!.n);
 
 function addFixedLogins(db: DatabaseSync): void {
@@ -46,6 +48,8 @@ function storeLogins(db: DatabaseSync): void {
   }
 }
 
+/** What a person chose for every transaction from one shop. */
+export const SHOP_COLUMNS = '(shop TEXT PRIMARY KEY, category TEXT NOT NULL)';
 export const accountsTable = (name: string) => `CREATE TABLE IF NOT EXISTS ${name} (
   id INTEGER PRIMARY KEY, login_id INTEGER NOT NULL REFERENCES logins (id), number TEXT NOT NULL,
   UNIQUE (login_id, number)
@@ -98,6 +102,7 @@ export function migrate(db: DatabaseSync, path: string): void {
         }
         if (lacksLogins(db)) storeLogins(db);
         if (lacksCurrency(db)) db.exec("ALTER TABLE balances ADD COLUMN currency TEXT NOT NULL DEFAULT 'ILS'");
+        if (lacksCategories(db)) db.exec('ALTER TABLE transactions ADD COLUMN bank_category TEXT; ALTER TABLE transactions ADD COLUMN category TEXT');
         if (db.prepare('PRAGMA foreign_key_check').all().length > 0) throw new Error('Some rows would have lost their account');
       }
       db.exec('COMMIT');
@@ -122,8 +127,13 @@ export function migrate(db: DatabaseSync, path: string): void {
  * tables it adds are temporary and in memory, so the file is not touched.
  */
 export function readAsCurrent(db: DatabaseSync): void {
+  db.exec('PRAGMA temp_store = MEMORY');
+  if (lacksCategories(db)) {
+    db.exec(`CREATE TEMP TABLE shop_categories ${SHOP_COLUMNS};
+      CREATE TEMP VIEW transactions AS SELECT t.*, NULL AS bank_category, NULL AS category FROM main.transactions t;`);
+  }
   if (!lacksLogins(db)) return;
-  db.exec(`PRAGMA temp_store = MEMORY; CREATE TEMP TABLE logins ${LOGIN_COLUMNS};`);
+  db.exec(`CREATE TEMP TABLE logins ${LOGIN_COLUMNS};`);
   addFixedLogins(db);
   db.exec(`CREATE TEMP VIEW accounts AS
       SELECT a.id, l.id AS login_id, a.number FROM main.accounts a JOIN temp.logins l ON l.name = a.bank;

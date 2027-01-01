@@ -47,7 +47,10 @@ export function startRun(
     if (!force && lastOkAt && israelDay(lastOkAt) === israelDay(now)) {
       return { skip: 'already synced today', blocked: false };
     }
-    const from = lastOkAt
+    // Cal and Max send a category with each purchase. Those saved before the app kept it are fetched once more.
+    const backfill = db.prepare(`SELECT 1 FROM transactions t JOIN accounts a ON a.id = t.account_id JOIN logins l ON l.id = a.login_id
+      WHERE l.id = ? AND l.company IN ('cal', 'max') GROUP BY l.id HAVING count(t.bank_category) = 0`).get(id) !== undefined;
+    const from = lastOkAt && !backfill
       ? new Date(lastOkAt.getTime() - OVERLAP_DAYS * DAY_MS)
       : new Date(now.getTime() - FIRST_SYNC_DAYS * DAY_MS);
     const { lastInsertRowid } = db.prepare(
